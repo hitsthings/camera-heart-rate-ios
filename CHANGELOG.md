@@ -12,6 +12,11 @@ contain breaking API changes.
   as a standalone Swift package, with a public API.
 - `PublicAPITests` covering the end-to-end pipeline through the public API only.
 
+### Fixed
+- Finger-placement suggestions: the "white flash" (press harder) and "strong
+  red" (press lighter) checks compared 0–1 colour averages against 0–255
+  thresholds, so they could never trigger. Thresholds are now 150/255 and 200/255.
+
 ### Changed
 - `PeakDetectionSmoothing.bandpass` is not yet implemented (the Butterworth
   band-pass filter is being reimplemented) and is a fatal error if used.

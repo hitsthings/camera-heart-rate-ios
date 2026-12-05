@@ -73,55 +73,8 @@ public func realTimeQuality<Element : PeakAwarePoint, E>(
     .eraseToAnyPublisher()
   
   let suggestionChunkSize = Int(frameInfoFPS) // new reading every second
-  #if DEBUG
-  var n = 0
-  #endif
   let suggestions = frameInfo
-    .map({ info -> DetectorSuggestion in
-      let colorStat = info.colorStat
-      let brightnessRange = colorStat.maxV - colorStat.minV
-      //let highVarianceBrightness = brightnessRange > 200
-      // at least two colors have larger variance than brightness does
-      let highVarianceHue = (
-        (colorStat.maxR - colorStat.minR > brightnessRange ? 1 : 0) +
-        (colorStat.maxG - colorStat.minG > brightnessRange ? 1 : 0) +
-        (colorStat.maxB - colorStat.minB > brightnessRange ? 1 : 0)
-      ) >= 2
-      
-      // all colors nearish to 255 (allowing for non-whote areas around the edges
-      let whiteish = colorStat.rgb.red > 150 && colorStat.rgb.blue > 150 && colorStat.rgb.green > 150
-      
-      if whiteish && !highVarianceHue { // direct flash showing often when finger is a bit too far from camera
-        #if DEBUG
-        NSLog("whiteish, low variance hue")
-        #endif
-        return .pressHarder
-      }
-      
-      let significantRed = colorStat.rgb.red > 200
-      let noRed = colorStat.maxR < 200
-      let significantNonRed = max(colorStat.rgb.blue, colorStat.rgb.green) > colorStat.rgb.red / 3
-      
-      #if DEBUG
-      n = (n + 1) % 30
-      if n == 0 {
-        NSLog("variance: \(highVarianceHue); red: \(significantRed); nonRed: \(significantNonRed), red missing: \(noRed)")
-      }
-      #endif
-      
-      return highVarianceHue // multiple colors showing in the frame
-        ? significantNonRed
-          ? .coverWholeCamera // it's probably at least partially uncovered since a covered frame would be mostly uniform
-          : .pressHarder // else likely to be dark edges of the frame
-        // else it's probably covered, just badly
-        : significantRed && significantNonRed
-          // red enough, but also other colors strong. Likely pressing too hard which creates a yellow.white circle in the red
-          ? .pressLighter
-          // if it's not at all red (maxR < 200)
-          // something else is maybe showing through.
-          // TODO - possible we have an exposure issue and need to recalibrate
-          : noRed ? .coverWholeCamera : .none
-    })
+    .map({ detectorSuggestion(for: $0.colorStat) })
     .collect(suggestionChunkSize)
     .compactMap({ frameSuggestions -> DetectorSuggestion? in
       if frameSuggestions.count < suggestionChunkSize { // don't process last one
@@ -140,6 +93,48 @@ public func realTimeQuality<Element : PeakAwarePoint, E>(
   let latestQualityStatus = suggestions.combineLatest(qualityWindows).throttle(for: 1, scheduler: DispatchQueue.main, latest: true)
   
   return latestQualityStatus.eraseToAnyPublisher()
+}
+
+/// `ColorStat.rgb` channels are 0.0–1.0 averages; the min/max fields are raw 0–255 pixel values.
+fileprivate let whiteishThreshold = 150.0 / 255.0
+fileprivate let significantRedThreshold = 200.0 / 255.0
+fileprivate let noRedMaxPixel: UInt8 = 200
+
+/// Suggests how the user should adjust their finger, based on a single frame's colour statistics.
+func detectorSuggestion(for colorStat: ColorStat) -> DetectorSuggestion {
+  let brightnessRange = colorStat.maxV - colorStat.minV
+  // at least two colors have larger variance than brightness does
+  let highVarianceHue = (
+    (colorStat.maxR - colorStat.minR > brightnessRange ? 1 : 0) +
+    (colorStat.maxG - colorStat.minG > brightnessRange ? 1 : 0) +
+    (colorStat.maxB - colorStat.minB > brightnessRange ? 1 : 0)
+  ) >= 2
+
+  // all colors nearish to white (allowing for non-white areas around the edges)
+  let whiteish = colorStat.rgb.red > whiteishThreshold
+    && colorStat.rgb.blue > whiteishThreshold
+    && colorStat.rgb.green > whiteishThreshold
+
+  if whiteish && !highVarianceHue { // direct flash showing often when finger is a bit too far from camera
+    return .pressHarder
+  }
+
+  let significantRed = colorStat.rgb.red > significantRedThreshold
+  let noRed = colorStat.maxR < noRedMaxPixel
+  let significantNonRed = max(colorStat.rgb.blue, colorStat.rgb.green) > colorStat.rgb.red / 3
+
+  return highVarianceHue // multiple colors showing in the frame
+    ? significantNonRed
+      ? .coverWholeCamera // it's probably at least partially uncovered since a covered frame would be mostly uniform
+      : .pressHarder // else likely to be dark edges of the frame
+    // else it's probably covered, just badly
+    : significantRed && significantNonRed
+      // red enough, but also other colors strong. Likely pressing too hard which creates a yellow/white circle in the red
+      ? .pressLighter
+      // if it's not at all red (no pixel reaches 200/255)
+      // something else is maybe showing through.
+      // TODO - possible we have an exposure issue and need to recalibrate
+      : noRed ? .coverWholeCamera : .none
 }
 
 public struct QualityInfo {
