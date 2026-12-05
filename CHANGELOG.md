@@ -16,6 +16,9 @@ contain breaking API changes.
 - Finger-placement suggestions: the "white flash" (press harder) and "strong
   red" (press lighter) checks compared 0–1 colour averages against 0–255
   thresholds, so they could never trigger. Thresholds are now 150/255 and 200/255.
+- Dropped-frame ranges ended 1/fps *milliseconds* after the last dropped frame
+  instead of one frame duration (1000/fps ms), so each range was about one
+  frame too short and a single dropped frame had almost zero duration.
 
 ### Changed
 - `PeakDetectionSmoothing.bandpass` is not yet implemented (the Butterworth

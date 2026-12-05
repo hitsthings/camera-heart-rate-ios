@@ -378,8 +378,11 @@ where P.Output == DroppedFrameInfo, P.Failure == E {
       if batch.isEmpty {
         return nil
       }
-      let start = batch.first!.ms/1000
-      let end = (batch.last!.ms + (1/fps))/1000
+      // Ranges are reported in seconds. A dropped frame occupies a whole frame slot,
+      // so the range ends one frame duration (1000/fps ms) after the last dropped frame.
+      let frameDurationMs = 1000 / fps
+      let start = batch.first!.ms / 1000
+      let end = (batch.last!.ms + frameDurationMs) / 1000
       
       return DroppedFrameRange(start: start, end: end, count: batch.count)
     })
