@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/). Until 1.0.0, minor versions may
+contain breaking API changes.
+
+## [Unreleased]
+
+### Added
+- Initial extraction of the PPG signal-processing pipeline from the In8 iOS app
+  as a standalone Swift package, with a public API.
+- `PublicAPITests` covering the end-to-end pipeline through the public API only.
+
+### Changed
+- `PeakDetectionSmoothing.bandpass` is not yet implemented (the Butterworth
+  band-pass filter is being reimplemented) and is a fatal error if used.
+- `WindowingArray`'s subscript uses a plain getter instead of a `_read`
+  coroutine, working around a Swift 6.4 compiler crash.

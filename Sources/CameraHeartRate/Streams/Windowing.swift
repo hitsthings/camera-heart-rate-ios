@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2021-2026 Adam Ahmed
+
+import Foundation
+import Combine
+
+public func delayBy<T, E, P : Publisher>(by n: Int, _ p: P) -> AnyPublisher<T, E>
+where T == P.Output, E == P.Failure{
+  return (p as! AnyPublisher<T?, E>)
+    .append(Array.init(repeating: nil, count: n))
+    .scan([] as [T?], {
+      var ts = $0.suffix(n-1)
+      ts.append($1)
+      return Array(ts)
+    })
+    .compactMap({ (ts: [T?]) -> T? in
+      if ts.count < n {
+        return nil
+      }
+      return ts[0]
+    })
+    .eraseToAnyPublisher()
+}
+
+public func windowing<T, E, P : Publisher>(publisher : P, maxSize size: Int) -> AnyPublisher<[T], E>
+  where T == P.Output, E == P.Failure {
+  var last : [T]? = nil
+  return publisher
+    .map({ p in [p] as [T] })
+    .scan([T]()) {
+      if ($0.count != size) {
+        return $0 + $1
+      }
+      
+      var t = $0.dropFirst()
+      t.append($1[0])
+      return [T](t)
+    }
+    .append([])
+    .flatMap({ (ts : [T]) -> AnyPublisher<[T], E> in
+      if ts.count == 0 {
+        if last != nil { // publish the subparts of the real last array
+          var real : ArraySlice<T> = last!.dropLast(0)
+          var outs : [[T]] = []
+          while(real.count > 0) {
+            outs.append([T](real))
+            real = real.dropFirst()
+          }
+          return outs.publisher.setFailureType(to: E.self).eraseToAnyPublisher()
+        }
+        return Empty<[T], E>().eraseToAnyPublisher()
+      }
+      last = ts
+      return Just(ts).setFailureType(to: E.self).eraseToAnyPublisher()
+    })
+    .eraseToAnyPublisher()
+}
+public func windowing<T, E, P : Publisher>(publisher : P, size: Int) -> AnyPublisher<[T], E>
+  where T == P.Output, E == P.Failure {
+  return windowing(publisher: publisher, maxSize: size)
+    .compactMap({ return $0.count == size ? $0 : nil })
+    .eraseToAnyPublisher()
+}
+
+public func windowing2<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T?, T?), E>
+  where T == P.Output, E == P.Failure {
+  return p.map({ (p: T) -> T? in p }).append(nil, nil)
+    .scan((nil, nil), { ($0.1, $1) })
+    .eraseToAnyPublisher()
+}
+public func windowing3<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T?, T?, T?), E>
+  where T == P.Output, E == P.Failure {
+  return p.map({ (p: T) -> T? in p }).append(nil, nil, nil)
+    .scan((nil, nil, nil), { ($0.1, $0.2, $1) })
+    .eraseToAnyPublisher()
+}
+public func windowing4<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T?, T?, T?, T?), E>
+  where T == P.Output, E == P.Failure {
+    return p.map({ (p: T) -> T? in p }).append(nil, nil, nil, nil)
+    .scan((nil, nil, nil, nil), { ($0.1, $0.2, $0.3, $1) })
+    .eraseToAnyPublisher()
+}
+
+public func fullWindows<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T, T), E>
+  where (T?, T?) == P.Output, E == P.Failure {
+  return p
+  .compactMap { (ps: (T?, T?)) -> (T, T)? in
+    if ps.0 != nil && ps.1 != nil {
+      return (ps.0!, ps.1!)
+    }
+    return nil
+  }
+  .eraseToAnyPublisher()
+}
+public func fullWindows<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T, T, T), E>
+  where (T?, T?, T?) == P.Output, E == P.Failure {
+  return p
+  .compactMap { (ps: (T?, T?, T?)) -> (T, T, T)? in
+    if ps.0 != nil && ps.2 != nil {
+      return (ps.0!, ps.1!, ps.2!)
+    }
+    return nil
+  }
+  .eraseToAnyPublisher()
+}
+public func fullWindows<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T, T, T, T), E>
+  where (T?, T?, T?, T?) == P.Output, E == P.Failure {
+  return p
+  .compactMap { (ps: (T?, T?, T?, T?)) -> (T, T, T, T)? in
+    if ps.0 != nil && ps.3 != nil {
+      return (ps.0!, ps.1!, ps.2!, ps.3!)
+    }
+    return nil
+  }
+  .eraseToAnyPublisher()
+}
+
+public struct WindowingArray<Base : MutableCollection> where Base.Index == Int {
+  private var _base : Base
+  private let _size : Int
+  private var _offset : Int
+  private var _innerOffset : Int
+  
+  public init(_ base : Base) {
+    self._base = base
+    self._size = base.count
+    self._offset = 0
+    self._innerOffset = 0
+  }
+  
+  public init<T>(repeating: T, count: Int) where Base == [T] {
+    self._base = [T](repeating: repeating, count: count)
+    self._size = count
+    self._offset = 0
+    self._innerOffset = 0
+  }
+}
+
+extension WindowingArray : RandomAccessCollection, MutableCollection {
+  public subscript(position: Base.Index) -> Base.Element {
+    get {
+      self._base[(_innerOffset + position - _offset) % _size]
+    }
+    set(newValue) {
+      self._base[(_innerOffset + position - _offset) % _size] = newValue
+    }
+  }
+  
+  public func index(after i: Int) -> Int {
+    _base.index(after: i)
+  }
+  
+  public typealias Index = Base.Index
+  
+  public var startIndex: Index { _offset }
+  public var endIndex: Index { _offset + _size }
+  
+  public mutating func append(_ item: Base.Element) {
+    let i = _innerOffset // what is currently the oldest element, becomes the newest
+    _innerOffset = (_innerOffset + 1) % _size
+    _offset += 1
+    _base[i] = item
+  }
+}
+//
+//extension WindowingArray: Sequence {
+//  typealias Element = Base.Element
+//
+//  struct Iterator {
+//    internal let _base: Base
+//
+//    internal var _position: Base.Index
+//
+//    /// Creates an instance with a base. The position is set to the start index
+//    init(_base: Base) {
+//      self._base = _base
+//      self._position = _base.startIndex
+//    }
+//  }
+//
+//  func makeIterator() -> Iterator {
+//    return Iterator(_base: _base)
+//  }
+//}
+//
+//extension WindowingArray.Iterator : IteratorProtocol {
+//    typealias Element = Base.Element
+//
+//    mutating func next() -> Element? {
+//        guard _position < _base.endIndex else { return nil }
+//        let element = _base[_position]
+//        _base.formIndex(after: &_position)
+//
+//        return element
+//    }
+//}

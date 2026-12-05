@@ -1,0 +1,16 @@
+CameraHeartRate
+Copyright 2021-2026 Adam Ahmed
+
+This product was originally developed as part of the In8 iOS app.
+
+Third-party attributions
+------------------------
+
+Sources/CameraHeartRate/Math/Math.swift (SignificantChangeDetector)
+  Algorithm described by J.-P. van Brakel, "Peak signal detection in realtime
+  timeseries data" (robust z-score / "smoothed z-score" algorithm):
+  https://stackoverflow.com/questions/22583391/
+
+Sources/CameraHeartRate/Math/Math.swift (SlidingStats)
+  Incremental windowed variance approach described at
+  https://nestedsoftware.com/2018/03/27/calculating-standard-deviation-on-streaming-data-253l.23919.html
