@@ -11,6 +11,13 @@ It was extracted from the In8 iOS app, where it runs on-device.
 > educational use. It has not been clinically validated and must not be used to
 > diagnose, treat, or monitor any medical condition.
 
+![A minute of a fingertip over an iPhone camera, played in real time: the raw per-frame signal, the filtered signal with each detected beat marked, the rolling signal quality, the heart rate, and a closing summary of 65 bpm with an RMSSD of 34 ms](docs/images/signal-animation.gif)
+
+A minute of a fingertip over an iPhone camera, in real time ([MP4](docs/images/signal-animation.mp4),
+[still](docs/images/live.png), [summary](docs/images/summary.png)). It was made with
+[`Examples/SignalAnimation`](Examples/SignalAnimation), which runs any recording through
+`HeartRateSession`.
+
 ## What's inside
 
 | Area | Types / functions |
