@@ -63,15 +63,12 @@ final class PublicAPITests: XCTestCase {
       )
       .share()
       .eraseToAnyPublisher()
-    let quality = realTimeQuality(
-      signal: signal, signalFPS: effectiveFPS,
-      frameInfo: camera.eraseToAnyPublisher(), frameInfoFPS: fps
-    )
+    let quality = signal.realTimeQuality(samplesPerSecond: effectiveFPS, frames: camera, framesPerSecond: fps)
 
     var points = [DerivedSample<Frame>]()
     var readings = [(suggestion: String, quality: Double)]()
     let display = signal.sink(receiveCompletion: { _ in }, receiveValue: { points.append($0) })
-    let feedback = quality.sink(receiveCompletion: { _ in }, receiveValue: { readings.append(($0.0.rawValue, $0.1)) })
+    let feedback = quality.sink(receiveCompletion: { _ in }, receiveValue: { readings.append(($0.suggestion.rawValue, $0.quality)) })
     frames.forEach(camera.send)
     camera.send(completion: .finished)
     display.cancel()
@@ -94,7 +91,7 @@ final class PublicAPITests: XCTestCase {
       .setFailureType(to: Never.self)
     // a sequence publisher delivers synchronously, so the ranges are all here once sink returns
     var droppedRanges = [DroppedFrameRange]()
-    asRanges(dropped, fps: fps).sink { droppedRanges.append($0) }.cancel()
+    dropped.droppedFrameRanges(framesPerSecond: fps).sink { droppedRanges.append($0) }.cancel()
 
     let summary = summarize(
       points, dropped: droppedRanges, marks: [TimeMark(label: "mid", timeMs: 10_000)],

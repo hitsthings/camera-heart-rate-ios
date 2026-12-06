@@ -16,10 +16,10 @@ It was extracted from the In8 iOS app, where it runs on-device.
 | Area | Types / functions |
 | --- | --- |
 | Signal model | `SignalSample`, `DerivedSample`, `PeakAware`, `InterpolationAware`, `FrameInfo`, `ColorStat`, `RGBA` |
-| Filtering | `ButterworthBandPass` / `ButterworthLowPass` / `ButterworthHighPass`, `LeadingDCRemoval`; wavelet band limiting (Symlet-4) through `PeakDetectionSmoothing.wavelet` |
+| Filtering | `ButterworthBandPass` / `ButterworthLowPass` / `ButterworthHighPass`, `LeadingDCRemoval`, applied with `Publisher.filtered(by:)`; wavelet band limiting (Symlet-4) through `PeakDetectionSmoothing.wavelet` |
 | Interpolation | `CubicSplineInterpolator` (natural, incremental), `SampleInterpolator`, `Publisher.interpolating(adding:interpolator:)` |
 | Peak detection | `markPeaks` / `markPeaksAndTransform` / `filterPeaks` with a `PeakDetectionStrategy` (sliding-max difference or robust z-score) |
-| Real time | `realTimeQuality` — rolling quality score plus a `PlacementSuggestion` (`pressHarder`, `pressLighter`, `coverWholeLens`) |
+| Real time | `Publisher.realTimeQuality(samplesPerSecond:frames:framesPerSecond:)` — rolling `QualityReading`: a quality score plus a `PlacementSuggestion` (`pressHarder`, `pressLighter`, `coverWholeLens`) |
 | Session summary | `summarize` → `SessionSummary` — per-segment mean RR, BPM, RMSSD, quality and percentiles, split by `TimeMark`s |
 | Streaming helpers | `SlidingStats`, `SlidingMax`, `windowing`, `collect(until:)`, `collectBlocking` |
 

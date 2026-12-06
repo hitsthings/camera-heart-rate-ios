@@ -8,6 +8,11 @@ contain breaking API changes.
 ## [Unreleased]
 
 ### Changed
+- Stream functions are publisher operators, so pipelines read top to bottom:
+  `signal.realTimeQuality(samplesPerSecond:frames:framesPerSecond:)` (was
+  `realTimeQuality(signal:signalFPS:frameInfo:frameInfoFPS:)`) publishes `QualityReading`s instead of
+  `(suggestion, quality)` tuples; `dropped.droppedFrameRanges(framesPerSecond:)` replaces
+  `asRanges(_:fps:)`; and `samples.filtered(by: filter)` replaces `filter.apply(samples)`.
 - Names say what things are:
   - `ColorStat` holds the frame's `mean` colour (was `rgb`) and the `red`, `green`, `blue` and
     `brightness` pixel ranges as `ClosedRange<UInt8>` (were `minR`/`maxR` … `minV`/`maxV`), so an

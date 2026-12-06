@@ -9,8 +9,8 @@ final class DroppedFrameRangeTests: XCTestCase {
 
   private func ranges(droppedAtMs: [Double], fps: Double) throws -> [DroppedFrameRange] {
     let frames = droppedAtMs.map(DroppedFrameInfo.init(timeMs:)).publisher.setFailureType(to: Never.self)
-    let result = asRanges(frames, fps: fps).collectBlocking(timeout: .now() + 2)
-    return try XCTUnwrap(result?.0, "asRanges timed out")
+    let result = frames.droppedFrameRanges(framesPerSecond: fps).collectBlocking(timeout: .now() + 2)
+    return try XCTUnwrap(result?.0, "droppedFrameRanges timed out")
   }
 
   func testRangeEndsOneFrameAfterLastDroppedFrame() throws {
@@ -44,9 +44,9 @@ final class DroppedFrameRangeTests: XCTestCase {
   }
 
   func testRangesCanBeSubscribedTwice() throws {
-    try skipKnownBug("asRanges keeps its batching state across subscriptions")
+    try skipKnownBug("droppedFrameRanges keeps its batching state across subscriptions")
     let frames = [5000, 5033.3, 8000].map(DroppedFrameInfo.init(timeMs:)).publisher.setFailureType(to: Never.self)
-    let publisher = asRanges(frames, fps: 30)
+    let publisher = frames.droppedFrameRanges(framesPerSecond: 30)
     let first = try XCTUnwrap(publisher.collectBlocking(timeout: .now() + 2)?.0)
     let second = try XCTUnwrap(publisher.collectBlocking(timeout: .now() + 2)?.0)
     XCTAssertEqual(first.map(\.startMs), second.map(\.startMs))

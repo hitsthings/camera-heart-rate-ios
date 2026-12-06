@@ -232,9 +232,8 @@ public final class HeartRateSession {
       .subscribe(beatSubject)
       .store(in: &pipeline)
 
-    realTimeQuality(signal: realTime, signalFPS: realTimeFPS,
-                    frameInfo: frameSubject.eraseToAnyPublisher(), frameInfoFPS: fps)
-      .map { QualityReading(quality: $0.1, suggestion: $0.0) }
+    realTime
+      .realTimeQuality(samplesPerSecond: realTimeFPS, frames: frameSubject, framesPerSecond: fps)
       .subscribe(qualitySubject)
       .store(in: &pipeline)
 
@@ -242,7 +241,7 @@ public final class HeartRateSession {
     let summarySubject = self.summarySubject
     let marks = self.marks
     samples.collect()
-      .combineLatest(asRanges(droppedSubject, fps: fps).collect())
+      .combineLatest(droppedSubject.droppedFrameRanges(framesPerSecond: fps).collect())
       .map { points, dropped in
         summarize(points, dropped: dropped, marks: marks.items, framesPerSecond: fps,
                   interpolator: Sample.interpolator(), adding: options.summaryInterpolation,

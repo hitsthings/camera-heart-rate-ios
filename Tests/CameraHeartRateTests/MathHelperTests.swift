@@ -74,7 +74,7 @@ final class MathHelperTests: XCTestCase {
     let points = [10.0, 12, 9].enumerated().map {
       DerivedSample(source: TestPoint(timeMs: Double($0.offset), value: $0.element, isPeak: false, isInterpolated: false, expectedPeak: nil))
     }
-    let filtered = collectSync(LeadingDCRemoval().apply(points.publisher))
+    let filtered = collectSync(points.publisher.filtered(by: LeadingDCRemoval()))
     XCTAssertEqual(filtered.map(\.value), [0, 2, -1])
     XCTAssertEqual(filtered.map(\.timeMs), [0, 1, 2])
     XCTAssertEqual(filtered.map(\.source.value), [10, 12, 9])

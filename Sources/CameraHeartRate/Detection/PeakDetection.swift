@@ -244,9 +244,9 @@ fileprivate func pipeline<P: Publisher>(_ subject: P, minimumPeriod: Int, maximu
   case .movingAverage(let window):
     smoothed = movingAverageScan(wrapped, window)
   case .bandpass(let samplingHz, let lowHz, let highHz, let sections):
-    smoothed = ButterworthBandPass(lowHz: lowHz, highHz: highHz, sections: sections, sampleHz: samplingHz).apply(
-      LeadingDCRemoval().apply(wrapped)
-    )
+    smoothed = wrapped
+      .filtered(by: LeadingDCRemoval())
+      .filtered(by: ButterworthBandPass(lowHz: lowHz, highHz: highHz, sections: sections, sampleHz: samplingHz))
   case .wavelet:
     smoothed = waveletRebuild(wrapped)
   }
