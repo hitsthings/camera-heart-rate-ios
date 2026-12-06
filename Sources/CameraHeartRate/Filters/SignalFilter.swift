@@ -23,7 +23,7 @@ extension Filter {
 
 
 public class LeadingDCRemoval : Filter {
-  public var first : Double?
+  var first : Double?
   public func receive(_ input: Double) -> Double {
     if first == nil {
       first = input

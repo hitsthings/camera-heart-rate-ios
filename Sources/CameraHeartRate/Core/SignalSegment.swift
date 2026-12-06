@@ -3,7 +3,7 @@
 
 
 
-public protocol SignalSegment {
+protocol SignalSegment {
   var startMs: Double { get }
   var endMs: Double { get }
   
@@ -11,28 +11,28 @@ public protocol SignalSegment {
 }
 
 extension SignalSegment {
-  public var durationMs : Double { get { endMs - startMs } }
+  var durationMs : Double { get { endMs - startMs } }
 }
 
 extension Array where Element : SignalSegment {
-  public func join() -> Element? {
+  func join() -> Element? {
     return Element.concat(self)
   }
 }
 
-public struct SegmentPoints<Sample:SignalSample> : SignalSegment {
+struct SegmentPoints<Sample:SignalSample> : SignalSegment {
   
-  public let startMs: Double
-  public let endMs: Double
-  public let points : [Sample]
+  let startMs: Double
+  let endMs: Double
+  let points : [Sample]
   
-  public init(startMs: Double, endMs: Double, _ points: [Sample]) {
+  init(startMs: Double, endMs: Double, _ points: [Sample]) {
     self.startMs = startMs
     self.endMs = endMs
     self.points = points
   }
   
-  public static func concat(_ items : [Self]) -> Self? {
+  static func concat(_ items : [Self]) -> Self? {
     guard let start = items.first else { return nil }
     guard let end = items.last else { return nil }
     let elements = items.flatMap({ $0.points })
@@ -40,7 +40,7 @@ public struct SegmentPoints<Sample:SignalSample> : SignalSegment {
   }
 }
 
-public func toSegment<Sample:SignalSample>(points: [Sample]) -> SegmentPoints<Sample>? {
+func toSegment<Sample:SignalSample>(points: [Sample]) -> SegmentPoints<Sample>? {
   if points.isEmpty {
     return nil
   }

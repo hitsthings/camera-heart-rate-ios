@@ -3,31 +3,31 @@
 
 import Foundation
 
-public func interval<Sample: SignalSample>(_ peakA : Sample, _ peakB : Sample) -> Double {
+func interval<Sample: SignalSample>(_ peakA : Sample, _ peakB : Sample) -> Double {
   return peakB.timeMs - peakA.timeMs
 }
-public func interval(_ peakAMs : Double, _ peakBMs : Double) -> Double {
+func interval(_ peakAMs : Double, _ peakBMs : Double) -> Double {
   return peakBMs - peakAMs
 }
-public func intervals<S : Sequence>(_ seqA : S) -> [Double] where S.Element == Double {
+func intervals<S : Sequence>(_ seqA : S) -> [Double] where S.Element == Double {
   return zip(seqA, seqA.dropFirst()).map({ interval($0, $1) })
 }
-public func intervals<S : Sequence>(_ seqA : S) -> [Double] where S.Element : SignalSample {
+func intervals<S : Sequence>(_ seqA : S) -> [Double] where S.Element : SignalSample {
   return zip(seqA, seqA.dropFirst()).map({ interval($0, $1) })
 }
 
 
 
-public struct SegmentIntervals : SignalSegment {
-  public var startMs: Double
-  public var endMs: Double
-  public let firstPeakMs : Double?
-  public let lastPeakMs : Double?
-  public var intervals : [Double]
+struct SegmentIntervals : SignalSegment {
+  var startMs: Double
+  var endMs: Double
+  let firstPeakMs : Double?
+  let lastPeakMs : Double?
+  var intervals : [Double]
   
-  public var hasPeaks : Bool { get { firstPeakMs != nil } }
+  var hasPeaks : Bool { get { firstPeakMs != nil } }
   
-  public init(startMs: Double, endMs: Double, firstPeakMs: Double?, lastPeakMs: Double?, _ intervals:[Double]) {
+  init(startMs: Double, endMs: Double, firstPeakMs: Double?, lastPeakMs: Double?, _ intervals:[Double]) {
     self.startMs = startMs
     self.endMs = endMs
     self.intervals = intervals
@@ -35,14 +35,14 @@ public struct SegmentIntervals : SignalSegment {
     self.lastPeakMs = lastPeakMs
   }
   
-  public func jointInterval(next: Self) -> Double? {
+  func jointInterval(next: Self) -> Double? {
     if !next.hasPeaks || !self.hasPeaks {
       return nil
     }
     return interval(self.lastPeakMs!, next.firstPeakMs!)
   }
   
-  public static func concat(_ items: [Self]) -> Self? {
+  static func concat(_ items: [Self]) -> Self? {
     guard let start = items.first else { return nil }
     guard let end = items.last else { return nil }
     
@@ -64,7 +64,7 @@ public struct SegmentIntervals : SignalSegment {
   }
 }
 
-public func toIntervals<T : PeakedSegment>(segment: T) -> SegmentIntervals {
+func toIntervals<T : PeakedSegment>(segment: T) -> SegmentIntervals {
   return SegmentIntervals(
     startMs:segment.startMs, endMs: segment.endMs,
     firstPeakMs: segment.peaks.first?.timeMs, lastPeakMs: segment.peaks.last?.timeMs,
@@ -72,15 +72,15 @@ public func toIntervals<T : PeakedSegment>(segment: T) -> SegmentIntervals {
   )
 }
 
-public class RunningIntervalStats {
-  public let runningStats : RunningApproximatePercentiles
-  public var lastSegment : SegmentIntervals?
+class RunningIntervalStats {
+  let runningStats : RunningApproximatePercentiles
+  var lastSegment : SegmentIntervals?
   
-  public init(min: Int, max: Int, errorMargin: Int) {
+  init(min: Int, max: Int, errorMargin: Int) {
     self.runningStats = RunningApproximatePercentiles(min: min, max: max, errorMargin: errorMargin)
   }
   
-  public func send(_ segment : SegmentIntervals) {
+  func send(_ segment : SegmentIntervals) {
     if segment.hasPeaks {
       if let last = lastSegment {
         runningStats.send(last.jointInterval(next: segment)!)
@@ -90,7 +90,7 @@ public class RunningIntervalStats {
     }
   }
   
-  public func getStats() -> RunningApproximatePercentiles.Stats? {
+  func getStats() -> RunningApproximatePercentiles.Stats? {
     return runningStats.getStats()
   }
 }

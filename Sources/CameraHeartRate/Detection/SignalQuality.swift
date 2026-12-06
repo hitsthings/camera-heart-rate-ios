@@ -153,16 +153,16 @@ func detectorSuggestion(for colorStat: ColorStat) -> DetectorSuggestion {
       : noRed ? .coverWholeCamera : .none
 }
 
-public struct QualityInfo {
-  public let processedIntervals: [Double?]
-  public let quality: Double
-  public let count: Int
-  public let goodCount : Int
-  public let badCount : Int
-  public let missingCount : Int
-  public let decentMedian: Double
-  public let decentP10: Double
-  public let decentP90: Double
+struct QualityInfo {
+  let processedIntervals: [Double?]
+  let quality: Double
+  let count: Int
+  let goodCount : Int
+  let badCount : Int
+  let missingCount : Int
+  let decentMedian: Double
+  let decentP10: Double
+  let decentP90: Double
 }
 fileprivate let NO_DATA_QUALITY = QualityInfo(
   processedIntervals: [],
@@ -176,7 +176,7 @@ fileprivate let NO_DATA_QUALITY = QualityInfo(
   decentP90: 0
 )
 
-public func determineSegmentQuality(_ segment : SegmentIntervals?) -> QualityInfo {
+func determineSegmentQuality(_ segment : SegmentIntervals?) -> QualityInfo {
   if segment == nil {
     return NO_DATA_QUALITY
   }
@@ -191,7 +191,7 @@ fileprivate func isDecentInterval(_ interval: Double) -> Bool {
   return interval > minimumHeartBeatDurationMs && interval < maximumHeartBeatDurationMs
 }
 
-public func getDecentStats(_ segment : SegmentIntervals) -> (median: Double, p10: Double, p90: Double)? {
+func getDecentStats(_ segment : SegmentIntervals) -> (median: Double, p10: Double, p90: Double)? {
   let intervals = segment.intervals
   if intervals.isEmpty {
     NSLog("No intervals")
@@ -212,7 +212,7 @@ public func getDecentStats(_ segment : SegmentIntervals) -> (median: Double, p10
   return (median:median, p10:p10, p90:p90)
 }
 
-public func determineSegmentQuality(_ segment : SegmentIntervals, median: Double, p10: Double, p90: Double) -> QualityInfo {
+func determineSegmentQuality(_ segment : SegmentIntervals, median: Double, p10: Double, p90: Double) -> QualityInfo {
   let intervals = segment.intervals
   let maxMedianMultiple = min(2 * median, maximumHeartBeatDurationMs)
   let minMedianMultiple = max(median / 2, minimumHeartBeatDurationMs)

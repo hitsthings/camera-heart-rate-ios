@@ -16,12 +16,11 @@ It was extracted from the In8 iOS app, where it runs on-device.
 | Area | Types / functions |
 | --- | --- |
 | Signal model | `SignalSample`, `DerivedSample`, `PeakAware`, `InterpolationAware`, `FrameInfo`, `ColorStat`, `RGBA` |
-| Filtering | `ButterworthBandPass` / `ButterworthLowPass` / `ButterworthHighPass`, `LeadingDCRemoval`, `waveletRebuild` (stationary wavelet band limiting; Symlet-4, Haar) |
-| Interpolation | `CubicSplineInterpolator` (natural, incremental), `PointInterpolator`, `Publisher.interpolating(adding:interpolator:)` |
+| Filtering | `ButterworthBandPass` / `ButterworthLowPass` / `ButterworthHighPass`, `LeadingDCRemoval`; wavelet band limiting (Symlet-4) through `PeakDetectionSmoothing.wavelet` |
+| Interpolation | `CubicSplineInterpolator` (natural, incremental), `SampleInterpolator`, `Publisher.interpolating(adding:interpolator:)` |
 | Peak detection | `markPeaks` / `markPeaksAndTransform` / `filterPeaks` with a `PeakDetectionStrategy` (sliding-max difference or robust z-score) |
-| Beat analysis | `SegmentIntervals`, `determineSegmentQuality`, `RunningApproximatePercentiles` |
 | Real time | `realTimeQuality` — rolling quality score plus a `DetectorSuggestion` (`pressHarder`, `pressLighter`, `coverWholeCamera`) |
-| Session summary | `summarize` — per-segment mean RR, BPM, RMSSD, quality and percentiles, split by `TimeMark`s |
+| Session summary | `summarize` → `SessionSummary` — per-segment mean RR, BPM, RMSSD, quality and percentiles, split by `TimeMark`s |
 | Streaming helpers | `SlidingStats`, `SlidingMax`, `windowing`, `collect(until:)`, `collectBlocking` |
 
 | Capture | `HeartRateSession` (frames → signal, beats, quality, summary), `FrameSource`, `PixelFrame`, `ColorStatReducer` |
