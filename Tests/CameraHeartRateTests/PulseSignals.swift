@@ -23,7 +23,7 @@ func pulseTrain(
         y += (amplitudes?[k % amplitudes!.count] ?? 1) * exp(-d * d / 2)
       }
     }
-    return TestPoint(x: t, y: y, isPeak: false, isInterpolated: false, expectedPeak: nil)
+    return TestPoint(timeMs: t, value: y, isPeak: false, isInterpolated: false, expectedPeak: nil)
   }
 }
 
@@ -32,10 +32,10 @@ func regularPeaks(intervalMs: Double, firstMs: Double = 1000, durationMs: Double
   Array(stride(from: firstMs, through: durationMs - marginMs, by: intervalMs))
 }
 
-func freshInterpolator() -> PointInterpolator<TestPoint, CubicSplineInterpolator> {
-  PointInterpolator(
+func freshInterpolator() -> SampleInterpolator<TestPoint, CubicSplineInterpolator> {
+  SampleInterpolator(
     interpolator: CubicSplineInterpolator(boundary: .natural),
-    create: { x, y in TestPoint(x: x, y: y, isPeak: false, isInterpolated: true, expectedPeak: nil) }
+    create: { x, y in TestPoint(timeMs: x, value: y, isPeak: false, isInterpolated: true, expectedPeak: nil) }
   )
 }
 

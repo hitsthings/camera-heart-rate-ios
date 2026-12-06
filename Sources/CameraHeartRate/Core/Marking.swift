@@ -5,30 +5,31 @@ import Foundation
 
 public struct TimeMark {
   public var label : String
-  public var ms : Double
+  /// Milliseconds since the session's first frame.
+  public var timeMs : Double
 
-  public init(label: String, ms: Double) {
+  public init(label: String, timeMs: Double) {
     self.label = label
-    self.ms = ms
+    self.timeMs = timeMs
   }
 
   public func toDict() -> NSDictionary {
     return [
       "label": label,
-      "ms": ms
+      "ms": timeMs
     ] as NSDictionary
   }
 }
 
-public struct MarkedSegment<Point: Point2D>: PeakedSegment {
+public struct MarkedSegment<Sample: SignalSample>: PeakedSegment {
   public var startMs: Double
   public var endMs: Double
   
   public var start : TimeMark?
   public var end : TimeMark?
-  public var peaks : [Point]
+  public var peaks : [Sample]
   
-  public init(startMs: Double, endMs: Double, start: TimeMark?, end: TimeMark?, peaks: [Point]) {
+  public init(startMs: Double, endMs: Double, start: TimeMark?, end: TimeMark?, peaks: [Sample]) {
     self.startMs = startMs
     self.endMs = endMs
     self.start = start
@@ -48,27 +49,27 @@ public struct MarkedSegment<Point: Point2D>: PeakedSegment {
 /// Splits the recording at each `TimeMark`: one segment from the first point to the first mark, one
 /// between each pair of consecutive marks, and one from the last mark to the last point, whether or
 /// not any peaks fall inside. A peak exactly on a mark belongs to the segment ending there.
-public func segmentByTimeMarks<Point: Point2D, Peak: Point2D>(points: [Point], peaks: [Peak], marks: [TimeMark]) -> [MarkedSegment<Peak>] {
+public func segmentByTimeMarks<Sample: SignalSample, Peak: SignalSample>(points: [Sample], peaks: [Peak], marks: [TimeMark]) -> [MarkedSegment<Peak>] {
   guard let startPoint = points.first, let endPoint = points.last else {
     return []
   }
-  let startMs = startPoint.x
-  let endMs = endPoint.x
-  let m = marks.sorted(by: { $0.ms < $1.ms })
+  let startMs = startPoint.timeMs
+  let endMs = endPoint.timeMs
+  let m = marks.sorted(by: { $0.timeMs < $1.timeMs })
 
   var segments = [MarkedSegment<Peak>]()
   var remaining = peaks[...]
   for i in 0...m.count {
     let start = i > 0 ? m[i - 1] : nil
     let end = i < m.count ? m[i] : nil
-    let segmentEnd = end?.ms ?? endMs
+    let segmentEnd = end?.timeMs ?? endMs
     var segmentPeaks = [Peak]()
     // the last segment takes every remaining peak
-    while let peak = remaining.first, end == nil || peak.x <= segmentEnd {
+    while let peak = remaining.first, end == nil || peak.timeMs <= segmentEnd {
       segmentPeaks.append(peak)
       remaining = remaining.dropFirst()
     }
-    segments.append(MarkedSegment(startMs: start?.ms ?? startMs, endMs: segmentEnd, start: start, end: end, peaks: segmentPeaks))
+    segments.append(MarkedSegment(startMs: start?.timeMs ?? startMs, endMs: segmentEnd, start: start, end: end, peaks: segmentPeaks))
   }
   return segments
 }

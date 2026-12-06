@@ -29,7 +29,7 @@ final class PeakDetectionTests: XCTestCase {
 
   private func peaks(_ points: [TestPoint], _ strategy: PeakDetectionStrategy, minimumPeriod: Int? = nil) -> [Double] {
     points.markPeaks(minimumPeriod: minimumPeriod ?? self.minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
-      .filter(\.isPeak).map(\.x)
+      .filter(\.isPeak).map(\.timeMs)
   }
 
   // MARK: every point in, every point out
@@ -40,7 +40,7 @@ final class PeakDetectionTests: XCTestCase {
       for ((smoothingName, smoothing), (detectorName, detecting)) in pairs {
         let out = input.markPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod,
                                   strategy: strategy(smoothing, detecting))
-        XCTAssertEqual(out.map(\.x), input.map(\.x), "\(smoothingName) + \(detectorName) dropped, duplicated or reordered points")
+        XCTAssertEqual(out.map(\.timeMs), input.map(\.timeMs), "\(smoothingName) + \(detectorName) dropped, duplicated or reordered points")
       }
     }
     let all = smoothings.flatMap { s in detectors.map { (s, $0) } }
@@ -56,12 +56,12 @@ final class PeakDetectionTests: XCTestCase {
     try skipKnownBug("peak detectors keep their state across subscriptions")
     // a pulse whose recording ends on a raised plateau leaves a large stale maximum behind
     var input = pulseTrain(peaksMs: regularPeaks(intervalMs: 1000, durationMs: 10_000), fps: fps, durationMs: 10_000)
-    input += (0..<10).map { TestPoint(x: 10_000 + Double($0) * 1000 / fps, y: 5, isPeak: false, isInterpolated: false, expectedPeak: nil) }
+    input += (0..<10).map { TestPoint(timeMs: 10_000 + Double($0) * 1000 / fps, value: 5, isPeak: false, isInterpolated: false, expectedPeak: nil) }
     for (name, smoothing) in smoothings {
       let detector = input.publisher.markPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod,
                                                strategy: strategy(smoothing))
-      let first = try XCTUnwrap(detector.collectBlocking(timeout: .now() + 5)?.0).filter(\.isPeak).map(\.x)
-      let second = try XCTUnwrap(detector.collectBlocking(timeout: .now() + 5)?.0).filter(\.isPeak).map(\.x)
+      let first = try XCTUnwrap(detector.collectBlocking(timeout: .now() + 5)?.0).filter(\.isPeak).map(\.timeMs)
+      let second = try XCTUnwrap(detector.collectBlocking(timeout: .now() + 5)?.0).filter(\.isPeak).map(\.timeMs)
       XCTAssertFalse(first.isEmpty, name)
       XCTAssertEqual(first, second, "\(name): second subscription saw state left over from the first")
     }
@@ -70,7 +70,7 @@ final class PeakDetectionTests: XCTestCase {
   // MARK: flat input
 
   func testFlatSignalHasNoPeaks() throws {
-    let flat = (0..<300).map { TestPoint(x: Double($0) * 1000 / fps, y: 1, isPeak: false, isInterpolated: false, expectedPeak: nil) }
+    let flat = (0..<300).map { TestPoint(timeMs: Double($0) * 1000 / fps, value: 1, isPeak: false, isInterpolated: false, expectedPeak: nil) }
     for (name, detecting) in detectors.reversed() {
       if name == "difference" { try skipKnownBug("the difference detector marks peaks on a flat signal") }
       XCTAssertEqual(peaks(flat, strategy(.none, detecting)), [], name)
@@ -81,7 +81,7 @@ final class PeakDetectionTests: XCTestCase {
     try skipKnownBug("both detectors mark peaks along a flat stretch")
     var input = pulseTrain(peaksMs: regularPeaks(intervalMs: 1000, durationMs: 12_000), fps: fps, durationMs: 12_000)
     // camera saturates for 2 s
-    for i in input.indices where input[i].x >= 4000 && input[i].x < 6000 { input[i].y = 1 }
+    for i in input.indices where input[i].timeMs >= 4000 && input[i].timeMs < 6000 { input[i].value = 1 }
     for (name, detecting) in detectors {
       let found = peaks(input, strategy(.none, detecting)).filter { $0 >= 4000 && $0 < 6000 }
       XCTAssertLessThanOrEqual(found.count, 1, "\(name) found \(found.count) peaks inside the clipped stretch")
@@ -110,11 +110,11 @@ final class PeakDetectionTests: XCTestCase {
     let dips = pulseTrain(peaksMs: truth, fps: rate, durationMs: 20_000, riseMs: 40, decayMs: 200)
     // a little sensor ripple, so the baseline between beats is not exactly flat (zero variance)
     let brightness = dips.map {
-      TestPoint(x: $0.x, y: 1 - $0.y + 0.002 * sin(2 * .pi * 13 * $0.x / 1000), isPeak: false, isInterpolated: false, expectedPeak: nil)
+      TestPoint(timeMs: $0.timeMs, value: 1 - $0.value + 0.002 * sin(2 * .pi * 13 * $0.timeMs / 1000), isPeak: false, isInterpolated: false, expectedPeak: nil)
     }
     let found = brightness.markPeaks(minimumPeriod: 120, maximumPeriod: 554,
                                      strategy: strategy(.none, .significantChange(thresholdStdDev: 2, anomalyInfluence: 1)))
-      .filter(\.isPeak).map(\.x)
+      .filter(\.isPeak).map(\.timeMs)
     XCTAssertGreaterThanOrEqual(found.count, truth.count - 2, "found \(found)")
     let intervals = zip(found.dropFirst(), found).map { $0 - $1 }
     for interval in intervals {
@@ -125,9 +125,9 @@ final class PeakDetectionTests: XCTestCase {
   // MARK: wavelet
 
   private func wavelet(_ ys: [Double]) -> [Double] {
-    let points = ys.enumerated().map { TestPoint(x: Double($0.offset) * 1000 / fps, y: $0.element, isPeak: false, isInterpolated: false, expectedPeak: nil) }
-    let wrapped = points.publisher.map { SourcedPoint2D(source: $0) }
-    return collectSync(waveletRebuild(wrapped)).map(\.y)
+    let points = ys.enumerated().map { TestPoint(timeMs: Double($0.offset) * 1000 / fps, value: $0.element, isPeak: false, isInterpolated: false, expectedPeak: nil) }
+    let wrapped = points.publisher.map { DerivedSample(source: $0) }
+    return collectSync(waveletRebuild(wrapped)).map(\.value)
   }
 
   func testWaveletKeepsEveryPointAndRemovesAConstantOffset() throws {

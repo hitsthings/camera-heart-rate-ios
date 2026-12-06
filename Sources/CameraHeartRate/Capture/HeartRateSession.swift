@@ -12,7 +12,7 @@ public enum ColorChannel: CaseIterable {
 /// One point of the real-time pulse signal, for drawing a waveform.
 public struct SignalPoint: Equatable {
   /// Milliseconds since the session's first frame.
-  public let ms: Double
+  public let timeMs: Double
   /// The signal value after any smoothing the peak detector applies.
   public let value: Double
   public let isPeak: Bool
@@ -23,7 +23,7 @@ public struct SignalPoint: Equatable {
 /// A heart beat found in real time.
 public struct Beat: Equatable {
   /// Milliseconds since the session's first frame.
-  public let ms: Double
+  public let timeMs: Double
   /// Milliseconds since the previous beat, or `nil` for the first beat.
   public let intervalMs: Double?
   /// The instantaneous heart rate from `intervalMs`.
@@ -157,11 +157,11 @@ public final class HeartRateSession {
   }
 
   /// Marks a moment, such as the start of an exercise; the summary is split into segments at marks.
-  /// - Parameter ms: when, in milliseconds since the first frame. Defaults to the latest frame received.
-  public func mark(_ label: String, atMs ms: Double? = nil) {
+  /// - Parameter timeMs: when, in milliseconds since the first frame. Defaults to the latest frame received.
+  public func mark(_ label: String, atTimeMs timeMs: Double? = nil) {
     queue.async {
       guard !self.finished else { return }
-      self.marks.items.append(TimeMark(label: label, ms: ms ?? self.lastFrameMs ?? 0))
+      self.marks.items.append(TimeMark(label: label, timeMs: timeMs ?? self.lastFrameMs ?? 0))
     }
   }
 
@@ -174,9 +174,9 @@ public final class HeartRateSession {
     let ms = (event.seconds - origin) * 1000
     if case let .frame(stat?, _) = event {
       lastFrameMs = ms
-      frameSubject.send(FrameInfo(colorStat: stat, ms: ms))
+      frameSubject.send(FrameInfo(colorStat: stat, timeMs: ms))
     } else {
-      droppedSubject.send(DroppedFrameInfo(ms: ms))
+      droppedSubject.send(DroppedFrameInfo(timeMs: ms))
     }
   }
 
@@ -203,7 +203,7 @@ public final class HeartRateSession {
           case .blue: return sum + rgb.blue
           }
         }
-        return Sample(x: frame.ms, y: sum / Double(channels.count))
+        return Sample(timeMs: frame.timeMs, value: sum / Double(channels.count))
       }
       .share()
 
@@ -218,7 +218,7 @@ public final class HeartRateSession {
       .eraseToAnyPublisher()
 
     realTime
-      .map { SignalPoint(ms: $0.x, value: $0.y, isPeak: $0.isPeak, isInterpolated: $0.isInterpolated) }
+      .map { SignalPoint(timeMs: $0.timeMs, value: $0.value, isPeak: $0.isPeak, isInterpolated: $0.isInterpolated) }
       .subscribe(signalSubject)
       .store(in: &pipeline)
 
@@ -226,8 +226,8 @@ public final class HeartRateSession {
     realTime
       .filter(\.isPeak)
       .map { point -> Beat in
-        defer { previousBeatMs = point.x }
-        return Beat(ms: point.x, intervalMs: previousBeatMs.map { point.x - $0 })
+        defer { previousBeatMs = point.timeMs }
+        return Beat(timeMs: point.timeMs, intervalMs: previousBeatMs.map { point.timeMs - $0 })
       }
       .subscribe(beatSubject)
       .store(in: &pipeline)
@@ -261,16 +261,16 @@ private final class MarkLog {
 }
 
 /// A point of the session's signal.
-private struct Sample: Point2D, PeakAware, InterpolationAware {
-  let x: Double
-  let y: Double
+private struct Sample: SignalSample, PeakAware, InterpolationAware {
+  let timeMs: Double
+  let value: Double
   var isInterpolated = false
   var isPeak = false
 
   mutating func setPeak() { isPeak = true }
 
-  static func interpolator() -> PointInterpolator<Sample, CubicSplineInterpolator> {
-    PointInterpolator(interpolator: CubicSplineInterpolator(boundary: .natural),
-                      create: { x, y in Sample(x: x, y: y, isInterpolated: true) })
+  static func interpolator() -> SampleInterpolator<Sample, CubicSplineInterpolator> {
+    SampleInterpolator(interpolator: CubicSplineInterpolator(boundary: .natural),
+                      create: { timeMs, value in Sample(timeMs: timeMs, value: value, isInterpolated: true) })
   }
 }

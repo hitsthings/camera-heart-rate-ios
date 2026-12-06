@@ -23,29 +23,29 @@ final class DetectionHelperTests: XCTestCase {
   func testArrayHelpersAgreeOnThePeaks() {
     let expected = regularPeaks(intervalMs: 1000, durationMs: 10_000)
     let s = strategy(.none)
-    XCTAssertEqual(pulse.filterPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: s).map(\.x), expected)
-    XCTAssertEqual(pulse.filterPeaksAndTransform(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: s).map(\.x), expected)
+    XCTAssertEqual(pulse.filterPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: s).map(\.timeMs), expected)
+    XCTAssertEqual(pulse.filterPeaksAndTransform(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: s).map(\.timeMs), expected)
     XCTAssertEqual(pulse.markPeaksAndTransform(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: s)
-      .filter(\.isPeak).map(\.x), expected)
+      .filter(\.isPeak).map(\.timeMs), expected)
   }
 
   func testMovingAverageSmoothingStillFindsEachBeat() {
     let found = pulse.filterPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy(.movingAverage(window: 5)))
-      .map(\.x)
+      .map(\.timeMs)
     XCTAssertEqual(found.count, 9, "\(found)")
     for (beat, expected) in zip(found, regularPeaks(intervalMs: 1000, durationMs: 10_000)) {
       XCTAssertEqual(beat, expected, accuracy: 1000 / fps)
     }
     let unsmoothed = pulse.filterPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy(.movingAverage(window: 1)))
-    XCTAssertEqual(unsmoothed.map(\.x), regularPeaks(intervalMs: 1000, durationMs: 10_000), "a window of one changes nothing")
+    XCTAssertEqual(unsmoothed.map(\.timeMs), regularPeaks(intervalMs: 1000, durationMs: 10_000), "a window of one changes nothing")
   }
 
   func testWaveletSmoothingNeverInventsOrReordersPoints() {
     let input = pulse
-    let out = input.markPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy(.wavelet)).map(\.x)
+    let out = input.markPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy(.wavelet)).map(\.timeMs)
     XCTAssertFalse(out.isEmpty)
     XCTAssertEqual(out, out.sorted())
-    XCTAssertTrue(Set(out).isSubset(of: Set(input.map(\.x))))
+    XCTAssertTrue(Set(out).isSubset(of: Set(input.map(\.timeMs))))
   }
 
   func testTheDefaultStrategyFindsAPulse() {
@@ -56,11 +56,11 @@ final class DetectionHelperTests: XCTestCase {
   // MARK: interpolation helpers
 
   func testInterpolatingAnArrayFillsTheGaps() {
-    let points = (0..<20).map { TestPoint(x: Double($0) * 100, y: sin(Double($0) / 3), isPeak: false, isInterpolated: false, expectedPeak: nil) }
+    let points = (0..<20).map { TestPoint(timeMs: Double($0) * 100, value: sin(Double($0) / 3), isPeak: false, isInterpolated: false, expectedPeak: nil) }
     let filled = points.interpolate(adding: 3, interpolator: freshInterpolator())
     XCTAssertEqual(filled.count, 19 * 4 + 1)
-    XCTAssertEqual(filled.filter { !$0.isInterpolated }.map(\.x), points.map(\.x))
-    XCTAssertEqual(filled.map(\.x), filled.map(\.x).sorted())
+    XCTAssertEqual(filled.filter { !$0.isInterpolated }.map(\.timeMs), points.map(\.timeMs))
+    XCTAssertEqual(filled.map(\.timeMs), filled.map(\.timeMs).sorted())
     XCTAssertTrue([TestPoint]().interpolate(adding: 3, interpolator: freshInterpolator()).isEmpty)
   }
 
@@ -72,8 +72,8 @@ final class DetectionHelperTests: XCTestCase {
   }
 
   func testInterpolatedPointsReportTheirSource() {
-    let real = SourcedPoint2D(source: TestPoint(x: 0, y: 0, isPeak: false, isInterpolated: false, expectedPeak: nil))
-    let made = SourcedPoint2D(source: TestPoint(x: 0, y: 0, isPeak: false, isInterpolated: true, expectedPeak: nil))
+    let real = DerivedSample(source: TestPoint(timeMs: 0, value: 0, isPeak: false, isInterpolated: false, expectedPeak: nil))
+    let made = DerivedSample(source: TestPoint(timeMs: 0, value: 0, isPeak: false, isInterpolated: true, expectedPeak: nil))
     XCTAssertFalse(real.isInterpolated)
     XCTAssertTrue(made.isInterpolated)
   }

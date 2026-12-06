@@ -8,9 +8,9 @@ import XCTest
 import Combine
 import CameraHeartRate
 
-private struct Frame: Point2D, PeakAware, InterpolationAware {
-  let x: Double
-  let y: Double
+private struct Frame: SignalSample, PeakAware, InterpolationAware {
+  let timeMs: Double
+  let value: Double
   var isInterpolated: Bool
   var isPeak = false
 
@@ -32,15 +32,15 @@ final class PublicAPITests: XCTestCase {
           rgb: RGBA(red: red, green: 0.05, blue: 0.05, alpha: 1),
           minR: 180, maxR: 230, minG: 0, maxG: 20, minB: 0, maxB: 20, minV: 60, maxV: 90
         ),
-        ms: ms
+        timeMs: ms
       )
     }
   }
 
-  private func makeInterpolator() -> PointInterpolator<Frame, CubicSplineInterpolator> {
-    PointInterpolator(
+  private func makeInterpolator() -> SampleInterpolator<Frame, CubicSplineInterpolator> {
+    SampleInterpolator(
       interpolator: CubicSplineInterpolator(boundary: .natural),
-      create: { x, y in Frame(x: x, y: y, isInterpolated: true) }
+      create: { x, y in Frame(timeMs: x, value: y, isInterpolated: true) }
     )
   }
 
@@ -55,7 +55,7 @@ final class PublicAPITests: XCTestCase {
     // the display and the quality feedback.
     let camera = PassthroughSubject<FrameInfo, Error>()
     let signal = camera
-      .map { Frame(x: $0.ms, y: $0.colorStat.rgb.red, isInterpolated: false) }
+      .map { Frame(timeMs: $0.timeMs, value: $0.colorStat.rgb.red, isInterpolated: false) }
       .interpolating(adding: added, interpolator: makeInterpolator())
       .markPeaksAndTransform(
         minimumPeriod: minFrames, maximumPeriod: maxFrames,
@@ -68,7 +68,7 @@ final class PublicAPITests: XCTestCase {
       frameInfo: camera.eraseToAnyPublisher(), frameInfoFPS: fps
     )
 
-    var points = [SourcedPoint2D<Frame>]()
+    var points = [DerivedSample<Frame>]()
     var readings = [(suggestion: String, quality: Double)]()
     let display = signal.sink(receiveCompletion: { _ in }, receiveValue: { points.append($0) })
     let feedback = quality.sink(receiveCompletion: { _ in }, receiveValue: { readings.append(($0.0.rawValue, $0.1)) })
@@ -85,12 +85,12 @@ final class PublicAPITests: XCTestCase {
 
   func testSummaryFromPublicAPI() throws {
     let points = syntheticFrames(seconds: 20).map {
-      Frame(x: $0.ms, y: $0.colorStat.rgb.red, isInterpolated: false)
+      Frame(timeMs: $0.timeMs, value: $0.colorStat.rgb.red, isInterpolated: false)
     }
     let interpolator = makeInterpolator()
     points.forEach(interpolator.send)
 
-    let dropped = [DroppedFrameInfo(ms: 5000), DroppedFrameInfo(ms: 5033)].publisher
+    let dropped = [DroppedFrameInfo(timeMs: 5000), DroppedFrameInfo(timeMs: 5033)].publisher
       .setFailureType(to: Never.self)
     guard let (ranges, _) = asRanges(dropped, fps: fps).collectBlocking(timeout: .now() + 2),
           let droppedRanges = ranges else {
@@ -98,7 +98,7 @@ final class PublicAPITests: XCTestCase {
     }
 
     let summary = summarize(
-      points, dropped: droppedRanges, marks: [TimeMark(label: "mid", ms: 10_000)],
+      points, dropped: droppedRanges, marks: [TimeMark(label: "mid", timeMs: 10_000)],
       FPS: fps, interpolator: interpolator, adding: 7, includeRawData: false
     )
     let segments = try XCTUnwrap(summary["segments"] as? [NSDictionary])
@@ -118,7 +118,7 @@ final class PublicAPITests: XCTestCase {
       let pulse = sin(2 * .pi * pulseHz * t)
       let drift = 3 * sin(2 * .pi * 0.05 * t) + 0.5 * t
       let flicker = 0.3 * sin(2 * .pi * 12 * t)
-      return Frame(x: t * 1000, y: pulse + drift + flicker, isInterpolated: false)
+      return Frame(timeMs: t * 1000, value: pulse + drift + flicker, isInterpolated: false)
     }
     let strategy = PeakDetectionStrategy(
       smoothing: .bandpass(samplingHz: fps, minimumHz: 0.5, maximumHz: 4, order: 2),
@@ -131,7 +131,7 @@ final class PublicAPITests: XCTestCase {
     XCTAssertEqual(marked.count, frames.count, "smoothing must not drop or add points")
 
     // skip the first 5 s while the filter settles
-    let peakMs = marked.filter { $0.isPeak && $0.x >= 5000 }.map(\.x)
+    let peakMs = marked.filter { $0.isPeak && $0.timeMs >= 5000 }.map(\.timeMs)
     let intervals = zip(peakMs.dropFirst(), peakMs).map { $0 - $1 }
     XCTAssertGreaterThanOrEqual(intervals.count, 25, "expected a peak on nearly every beat")
     let expectedMs = 1000 / pulseHz

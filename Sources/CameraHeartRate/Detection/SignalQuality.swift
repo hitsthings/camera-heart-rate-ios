@@ -39,7 +39,7 @@ public enum DetectorSuggestion : Int , RawRepresentable, CustomDebugStringConver
 ///
 /// Values are delivered on whatever queue the inputs are; use `receive(on:)` to move them (for
 /// example to the main queue for UI). Each subscription keeps its own statistics.
-public func realTimeQuality<Element : PeakAwarePoint, E>(
+public func realTimeQuality<Element : PeakAwareSample, E>(
     signal: AnyPublisher<Element, E>, signalFPS: Double,
     frameInfo: AnyPublisher<FrameInfo, E>, frameInfoFPS: Double
 ) -> AnyPublisher<(DetectorSuggestion, Double), E> {
@@ -356,20 +356,24 @@ public func determineSegmentQuality(_ segment : SegmentIntervals, median: Double
 
 @objc
 public class DroppedFrameRange : NSObject {
-  public let start : Double
-  public let end : Double
-  public var duration : Double { get { end - start } }
+  /// When the first dropped frame was due, in milliseconds since the session's first frame.
+  public let startMs : Double
+  /// When the frame slot after the last dropped frame began, in milliseconds since the session's first frame.
+  public let endMs : Double
+  public var durationMs : Double { get { endMs - startMs } }
+  /// How many frames were dropped.
   public let count : Int
-  public init(start: Double, end: Double, count: Int) {
-    self.start = start
-    self.end = end
+  public init(startMs: Double, endMs: Double, count: Int) {
+    self.startMs = startMs
+    self.endMs = endMs
     self.count = count
   }
-  
+
+  /// The summary's JSON form, which reports `start` and `end` in seconds.
   public func toDict() -> NSDictionary {
     return [
-      "start": start,
-      "end": end,
+      "start": startMs / 1000,
+      "end": endMs / 1000,
       "count": count
     ]
   }
@@ -382,8 +386,8 @@ where P.Output == DroppedFrameInfo, P.Failure == E {
   return Deferred { () -> BatchingPublisher<DroppedFrameInfo, E> in
     var lastDroppedMs : Double = 0
     return frames.collect(until: {
-      let diff = $0.ms - lastDroppedMs
-      lastDroppedMs = $0.ms
+      let diff = $0.timeMs - lastDroppedMs
+      lastDroppedMs = $0.timeMs
       return diff > CUTOFF_MS
     })
   }
@@ -391,13 +395,11 @@ where P.Output == DroppedFrameInfo, P.Failure == E {
       if batch.isEmpty {
         return nil
       }
-      // Ranges are reported in seconds. A dropped frame occupies a whole frame slot,
-      // so the range ends one frame duration (1000/fps ms) after the last dropped frame.
+      // A dropped frame occupies a whole frame slot, so the range ends one frame duration
+      // (1000/fps ms) after the last dropped frame.
       let frameDurationMs = 1000 / fps
-      let start = batch.first!.ms / 1000
-      let end = (batch.last!.ms + frameDurationMs) / 1000
-      
-      return DroppedFrameRange(start: start, end: end, count: batch.count)
+      return DroppedFrameRange(startMs: batch.first!.timeMs, endMs: batch.last!.timeMs + frameDurationMs,
+                               count: batch.count)
     })
     .eraseToAnyPublisher()
 }

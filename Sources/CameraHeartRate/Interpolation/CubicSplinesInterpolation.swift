@@ -16,11 +16,11 @@ public protocol InterpolationAware {
   var isInterpolated : Bool { get }
 }
 
-extension SourcedPoint2D : InterpolationAware where Point : InterpolationAware {
+extension DerivedSample : InterpolationAware where Source : InterpolationAware {
   public var isInterpolated: Bool { get { source.isInterpolated } }
 }
 
-public class PointInterpolator<Element : Point2D, I : Interpolator> where I.Input == Double, I.Output == Double {
+public class SampleInterpolator<Element : SignalSample, I : Interpolator> where I.Input == Double, I.Output == Double {
   public let interpolator : I
   public let create : (I.Input, I.Output) -> Element
   
@@ -30,7 +30,7 @@ public class PointInterpolator<Element : Point2D, I : Interpolator> where I.Inpu
   }
   
   public func send(_ element: Element) {
-    interpolator.send(element.x, element.y)
+    interpolator.send(element.timeMs, element.value)
   }
   public func interpolate(_ queryX: I.Input) -> Element {
     let y = interpolator.interpolate(queryX)
@@ -244,7 +244,7 @@ extension Publisher {
   /// interpolated ones. The last two real points are dropped (they have no look-ahead), so the
   /// stream ends on a real point. Every point is also sent to `interpolator`; points it has
   /// already seen are ignored, so one interpolator can be shared across subscriptions.
-  public func interpolating<Element : Point2D, I:Interpolator, E>(adding addedPoints: Int, interpolator: PointInterpolator<Element, I>) -> AnyPublisher<Element, E>
+  public func interpolating<Element : SignalSample, I:Interpolator, E>(adding addedPoints: Int, interpolator: SampleInterpolator<Element, I>) -> AnyPublisher<Element, E>
   where Failure == E, Output == Element, I.Input == Double, I.Output == Double {
     //let windowed : AnyPublisher<(In?, In?, In?, In?), E> = windowing4(self)
     return windowing4(self)
@@ -252,9 +252,9 @@ extension Publisher {
         if let latest = ps.3 {
           interpolator.send(latest)
           if (ps.0 != nil) {
-            let diff = ps.1!.x - ps.0!.x
+            let diff = ps.1!.timeMs - ps.0!.timeMs
             let interval = diff/Double(addedPoints + 1)
-            let interpolatedPoints : [Element] = (0..<Swift.max(0, addedPoints)).map({ i in ps.0!.x + Double(i + 1)*interval })
+            let interpolatedPoints : [Element] = (0..<Swift.max(0, addedPoints)).map({ i in ps.0!.timeMs + Double(i + 1)*interval })
               .map(interpolator.interpolate(_:))
             return (
               [ ps.0! ] + interpolatedPoints
@@ -277,16 +277,16 @@ extension Publisher {
 
 extension Array {
   
-  public func interpolate<I: Interpolator>(adding: Int, interpolator: PointInterpolator<Element, I>) -> Self
-  where Element : Point2D {
+  public func interpolate<I: Interpolator>(adding: Int, interpolator: SampleInterpolator<Element, I>) -> Self
+  where Element : SignalSample {
     self.forEach({ interpolator.send($0) })
     return self.interpolate(adding: adding, prepopulatedInterpolator: interpolator)
   }
   
   // TODO - use for blah in 0...points.count so we can iterate throuvgh all points just once for faster perf
   // now that we have the full signal, generated interpolated points all along it
-  public func interpolate<I: Interpolator>(adding addedPoints: Int, prepopulatedInterpolator interpolator: PointInterpolator<Element, I>) -> Self
-  where Element : Point2D {
+  public func interpolate<I: Interpolator>(adding addedPoints: Int, prepopulatedInterpolator interpolator: SampleInterpolator<Element, I>) -> Self
+  where Element : SignalSample {
     if (self.isEmpty) {
       return [Element]()
     }
@@ -297,11 +297,11 @@ extension Array {
     for i in 0..<(self.count-1) {
       let p1 = self[i]
       let p2 = self[i+1]
-      let xDiff = p2.x - p1.x
+      let xDiff = p2.timeMs - p1.timeMs
       out.append(p1)
       let interval = xDiff / Double(multiplier)
       for i in 1..<multiplier {
-        let queryX = p1.x + interval * Double(i)
+        let queryX = p1.timeMs + interval * Double(i)
         let interpolated = interpolator.interpolate(queryX)
         out.append(interpolated)
       }

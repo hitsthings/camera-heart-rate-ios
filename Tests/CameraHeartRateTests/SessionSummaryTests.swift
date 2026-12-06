@@ -57,9 +57,9 @@ class SessionSummaryTests: XCTestCase {
                                  getStrategy: @escaping (Double) -> PeakDetectionStrategy = { fps in
     PeakDetectionStrategy(smoothing: .none, // .bandpass(samplingHz: fps, minimumHz: 0.1, maximumHz: 10, order: 1),
                           detecting: .difference(threshold: 0)) }) throws {
-    let interpolator = PointInterpolator(
+    let interpolator = SampleInterpolator(
       interpolator:CubicSplineInterpolator(boundary: .natural),
-      create: { (x,y) in TestPoint(x:x, y:y, isPeak: false, isInterpolated:true, expectedPeak: nil) }
+      create: { (x,y) in TestPoint(timeMs: x, value: y, isPeak: false, isInterpolated:true, expectedPeak: nil) }
     )
     for p in signal.points {
       interpolator.send(p)
@@ -75,7 +75,7 @@ class SessionSummaryTests: XCTestCase {
     NSLog("\(segment)")
     XCTAssertTrue(segment["start"] is NSNull, "start should be NSNull")
     XCTAssertTrue(segment["end"] is NSNull, "end should be NSNull")
-    XCTAssertEqual(segment["lengthMs"] as! Double, signal.points.last!.ms - signal.points.first!.ms)
+    XCTAssertEqual(segment["lengthMs"] as! Double, signal.points.last!.timeMs - signal.points.first!.timeMs)
     
     let stats = segment["stats"] as! NSDictionary
     XCTAssertEqual(stats["count"] as! Int, expected.count ?? (signal.intervals.count - 2))
@@ -243,7 +243,7 @@ class SessionSummaryTests: XCTestCase {
   // MARK: summary edge cases
 
   private func summarizeDefault(_ points: [TestPoint],
-                                interpolator: PointInterpolator<TestPoint, CubicSplineInterpolator>? = nil) -> NSDictionary {
+                                interpolator: SampleInterpolator<TestPoint, CubicSplineInterpolator>? = nil) -> NSDictionary {
     let interpolator = interpolator ?? {
       let i = freshInterpolator()
       points.forEach(i.send)
@@ -280,7 +280,7 @@ class SessionSummaryTests: XCTestCase {
 
   func testFlatSignalReportsNoHeartRate() throws {
     try skipKnownBug("the difference detector finds peaks on a flat (saturated) signal")
-    let flat = (0..<300).map { TestPoint(x: Double($0) * 1000 / 30, y: 1, isPeak: false, isInterpolated: false, expectedPeak: nil) }
+    let flat = (0..<300).map { TestPoint(timeMs: Double($0) * 1000 / 30, value: 1, isPeak: false, isInterpolated: false, expectedPeak: nil) }
     let stats = try XCTUnwrap(firstSegmentStats(summarizeDefault(flat)))
     XCTAssertEqual(stats["bpm"] as? Double, 0, "a saturated camera must not look like a heartbeat: \(stats)")
   }

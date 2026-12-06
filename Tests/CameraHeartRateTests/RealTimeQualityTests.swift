@@ -17,10 +17,10 @@ final class RealTimeQualityTests: XCTestCase {
   private func run(seconds: Int, whitePerSecond: Int) throws -> [(DetectorSuggestion, Double)] {
     let count = seconds * Int(fps)
     let signal = (0..<count).map { i in
-      TestPoint(x: Double(i) * 1000 / fps, y: 0, isPeak: i % Int(fps) == 15, isInterpolated: false, expectedPeak: nil)
+      TestPoint(timeMs: Double(i) * 1000 / fps, value: 0, isPeak: i % Int(fps) == 15, isInterpolated: false, expectedPeak: nil)
     }
     let frames = (0..<count).map { i in
-      FrameInfo(colorStat: i % Int(fps) < whitePerSecond ? whiteFlash : goodFrame, ms: Double(i) * 1000 / fps)
+      FrameInfo(colorStat: i % Int(fps) < whitePerSecond ? whiteFlash : goodFrame, timeMs: Double(i) * 1000 / fps)
     }
     let quality = realTimeQuality(signal: signal.publisher.eraseToAnyPublisher(), signalFPS: fps,
                                   frameInfo: frames.publisher.eraseToAnyPublisher(), frameInfoFPS: fps)

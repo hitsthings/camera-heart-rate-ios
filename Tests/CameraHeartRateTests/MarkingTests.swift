@@ -5,12 +5,12 @@ import XCTest
 @testable import CameraHeartRate
 
 final class MarkingTests: XCTestCase {
-  private let points = (0...300).map { TestPoint(x: Double($0) * 100, y: 0, isPeak: false, isInterpolated: false, expectedPeak: nil) }
-  private let a = TimeMark(label: "a", ms: 10_000)
-  private let b = TimeMark(label: "b", ms: 20_000)
+  private let points = (0...300).map { TestPoint(timeMs: Double($0) * 100, value: 0, isPeak: false, isInterpolated: false, expectedPeak: nil) }
+  private let a = TimeMark(label: "a", timeMs: 10_000)
+  private let b = TimeMark(label: "b", timeMs: 20_000)
 
   private func peaks(_ ms: [Double]) -> [TestPoint] {
-    ms.map { TestPoint(x: $0, y: 1, isPeak: true, isInterpolated: false, expectedPeak: nil) }
+    ms.map { TestPoint(timeMs: $0, value: 1, isPeak: true, isInterpolated: false, expectedPeak: nil) }
   }
 
   private func describe(_ segments: [MarkedSegment<TestPoint>]) -> [String] {

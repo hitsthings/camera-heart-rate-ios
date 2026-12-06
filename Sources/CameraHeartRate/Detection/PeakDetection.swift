@@ -39,22 +39,22 @@ public protocol PeakAware {
   mutating func setPeak()
 }
 
-public typealias PeakAwarePoint = Point2D & PeakAware
+public typealias PeakAwareSample = SignalSample & PeakAware
 
 public protocol HasPeaks {
-  associatedtype Point : Point2D
-  var peaks: [Point] { get }
+  associatedtype Sample : SignalSample
+  var peaks: [Sample] { get }
 }
 
 public typealias PeakedSegment = SignalSegment & HasPeaks
 
-public struct SegmentPeaks<Point:Point2D> : PeakedSegment {
+public struct SegmentPeaks<Sample:SignalSample> : PeakedSegment {
   
   public let startMs: Double
   public let endMs: Double
-  public let peaks: [Point]
+  public let peaks: [Sample]
   
-  fileprivate init(startMs: Double, endMs: Double, _ peaks: [Point]) {
+  fileprivate init(startMs: Double, endMs: Double, _ peaks: [Sample]) {
     self.startMs = startMs
     self.endMs = endMs
     self.peaks = peaks
@@ -68,7 +68,7 @@ public struct SegmentPeaks<Point:Point2D> : PeakedSegment {
   }
 }
 
-public func toPeaks<Point:PeakAwarePoint>(segment: SegmentPoints<Point>) -> SegmentPeaks<Point> {
+public func toPeaks<Sample:PeakAwareSample>(segment: SegmentPoints<Sample>) -> SegmentPeaks<Sample> {
   let peaks = segment.points.filter({ $0.isPeak })
   return SegmentPeaks(startMs: segment.startMs, endMs: segment.endMs, peaks)
 }
@@ -82,7 +82,7 @@ public func getBestStrategy(samplingHz: Double) -> PeakDetectionStrategy {
   )
 }
 
-extension SourcedPoint2D : PeakAware where Point : PeakAware {
+extension DerivedSample : PeakAware where Source : PeakAware {
   public var isPeak: Bool {
     get { source.isPeak }
   }
@@ -94,12 +94,12 @@ extension SourcedPoint2D : PeakAware where Point : PeakAware {
 
 extension Publisher {
   public func markPeaks(minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> PeakDetector<Output, Failure>
-  where Output: PeakAwarePoint {
+  where Output: PeakAwareSample {
     return PeakDetector<Output, Failure>(self, minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
   }
   
   public func markPeaksAndTransform(minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> TransformingPeakDetector<Output, Failure>
-  where Output: PeakAwarePoint {
+  where Output: PeakAwareSample {
     return TransformingPeakDetector<Output, Failure>(self, minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
   }
 }
@@ -107,24 +107,24 @@ extension Publisher {
 extension Array {
   // The detection pipeline is synchronous, so over an array it completes inside `sink`.
   public func markPeaks(minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> [Element]
-  where Element : PeakAwarePoint {
+  where Element : PeakAwareSample {
     return collectSynchronously(self.publisher
       .markPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy))
   }
   public func filterPeaks(minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> [Element]
-  where Element : PeakAwarePoint {
+  where Element : PeakAwareSample {
     return collectSynchronously(self.publisher
       .markPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
       .filter({ $0.isPeak }))
   }
 
-  public func markPeaksAndTransform(minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> [SourcedPoint2D<Element>]
-  where Element : PeakAwarePoint {
+  public func markPeaksAndTransform(minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> [DerivedSample<Element>]
+  where Element : PeakAwareSample {
     return collectSynchronously(self.publisher
       .markPeaksAndTransform(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy))
   }
-  public func filterPeaksAndTransform(minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> [SourcedPoint2D<Element>]
-  where Element : PeakAwarePoint {
+  public func filterPeaksAndTransform(minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> [DerivedSample<Element>]
+  where Element : PeakAwareSample {
     return collectSynchronously(self.publisher
       .markPeaksAndTransform(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
       .filter({ $0.isPeak }))
@@ -140,46 +140,46 @@ fileprivate func collectSynchronously<P: Publisher>(_ publisher: P) -> [P.Output
   return output
 }
 
-//fileprivate class PeakableSourcedPoint2D<Point : Point2D> : SourcedPoint2D<Point> {
+//fileprivate class PeakableSourcedPoint2D<Sample : SignalSample> : DerivedSample<Sample> {
 //  var isPeakable : Bool
 //
-//  required init(source: Point) {
+//  required init(source: Sample) {
 //    isPeakable = false
 //    super.init(source: source)
 //  }
-//  required init(original: SourcedPoint2D<Point>, x:Double, y:Double) {
-//    self.isPeakable = (original as? PeakableSourcedPoint2D<Point>)?.isPeakable ?? false
+//  required init(original: DerivedSample<Sample>, x:Double, y:Double) {
+//    self.isPeakable = (original as? PeakableSourcedPoint2D<Sample>)?.isPeakable ?? false
 //    super.init(original: original, x: x, y: y)
 //  }
 //}
 
 /// Centred moving average over `size` points; near the ends of the stream the window is clipped.
-fileprivate func movingAverageScan<T: Point2D, P: Publisher>(_ subject: P, _ size: Int) -> AnyPublisher<P.Output, P.Failure>
-where P.Output : SourcedPoint2D<T> {
+fileprivate func movingAverageScan<T: SignalSample, P: Publisher>(_ subject: P, _ size: Int) -> AnyPublisher<P.Output, P.Failure>
+where P.Output : DerivedSample<T> {
   if (size <= 1) {
     return subject.eraseToAnyPublisher()
   }
   return centeredWindows(subject, before: (size - 1) / 2, after: size / 2)
     .map({ (window: [P.Output], center: Int) in
-      window[center].map(y: window.reduce(0, { $0 + $1.y }) / Double(window.count))
+      window[center].with(value: window.reduce(0, { $0 + $1.value }) / Double(window.count))
     })
     .eraseToAnyPublisher()
 }
 
 /// Marks points that are the maximum within `lag` points on either side. With `threshold > 0`, a
 /// maximum must also rise more than `threshold` above the lowest point in that same span.
-fileprivate func differencePeakFinder<T: PeakAwarePoint, E>(
+fileprivate func differencePeakFinder<T: PeakAwareSample, E>(
   _ subject: AnyPublisher<T, E>, lag: Int, threshold: Double
 ) -> AnyPublisher<T, E> {
-  let maxima = SlidingMax(window: lag*2).apply(subject, { $0.signal })
+  let maxima = SlidingMax(window: lag*2).apply(subject, { $0.value })
   let tagged : AnyPublisher<(max: Bool, element: T), E>
   if threshold > 0 {
     tagged = centeredWindows(maxima, before: lag, after: lag)
       .map { (window: [(max: Bool, element: T)], center: Int) in
         let (isMax, element) = window[center]
         guard isMax else { return (max: false, element: element) }
-        let lowest = window.map { $0.element.signal }.min()!
-        return (max: element.signal - lowest > threshold, element: element)
+        let lowest = window.map { $0.element.value }.min()!
+        return (max: element.value - lowest > threshold, element: element)
       }
       .eraseToAnyPublisher()
   } else {
@@ -201,10 +201,10 @@ fileprivate func differencePeakFinder<T: PeakAwarePoint, E>(
 /// mean. In raw camera brightness every beat starts with such a fall, so this finds the brightness
 /// maximum at the start of each beat. A signal whose beats rise sharply and fall slowly (an inverted,
 /// "upright" PPG) has no significant falls; invert it first or use `.difference`.
-fileprivate func significantChangePeakFinder<P : Publisher, Point : PeakAwarePoint>(
+fileprivate func significantChangePeakFinder<P : Publisher, Sample : PeakAwareSample>(
   subject : P, minimumPeriod: Int, maximumPeriod: Int, thresholdStdDev: Double, influence: Double
 ) -> AnyPublisher<P.Output, P.Failure>
-where P.Output : SourcedPoint2D<Point> {
+where P.Output : DerivedSample<Sample> {
 
   let detector = SignificantChangeDetector(lag: max(1, minimumPeriod / 2), thresholdStdDev: thresholdStdDev, influence: influence)
 
@@ -213,7 +213,7 @@ where P.Output : SourcedPoint2D<Point> {
   #endif
 
   let hotseat = max(0, minimumPeriod / 2)
-  let withSignal = subject.map({ p -> (Int, P.Output) in (detector.receive(p.y), p) })
+  let withSignal = subject.map({ p -> (Int, P.Output) in (detector.receive(p.value), p) })
   return centeredWindows(withSignal, before: hotseat, after: max(0, minimumPeriod - 1 - hotseat))
     .map({ (window : [(Int, P.Output)], center: Int) in
       let (signal, out) = window[center]
@@ -221,7 +221,7 @@ where P.Output : SourcedPoint2D<Point> {
         // the first of the highest significantly-lowered points in the window
         let highest = window.indices
           .filter { window[$0].0 < 0 }
-          .max(by: { window[$0].1.y < window[$1].1.y })!
+          .max(by: { window[$0].1.value < window[$1].1.value })!
         if highest == center {
           out.setPeak()
         }
@@ -231,10 +231,10 @@ where P.Output : SourcedPoint2D<Point> {
     .eraseToAnyPublisher()
 }
 
-fileprivate func pipeline<P: Publisher>(_ subject: P, minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> AnyPublisher<SourcedPoint2D<P.Output>, P.Failure> where P.Output : PeakAware {
-  let wrapped = subject.map({ SourcedPoint2D<P.Output>(source: $0) })
+fileprivate func pipeline<P: Publisher>(_ subject: P, minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> AnyPublisher<DerivedSample<P.Output>, P.Failure> where P.Output : PeakAware {
+  let wrapped = subject.map({ DerivedSample<P.Output>(source: $0) })
   
-  let smoothed : AnyPublisher<SourcedPoint2D<P.Output>, P.Failure>
+  let smoothed : AnyPublisher<DerivedSample<P.Output>, P.Failure>
   switch strategy.smoothing {
   case .none:
     smoothed = wrapped.eraseToAnyPublisher()
@@ -248,7 +248,7 @@ fileprivate func pipeline<P: Publisher>(_ subject: P, minimumPeriod: Int, maximu
     smoothed = waveletRebuild(wrapped)
   }
   
-  let tagged : AnyPublisher<SourcedPoint2D<P.Output>, P.Failure>
+  let tagged : AnyPublisher<DerivedSample<P.Output>, P.Failure>
   switch strategy.detecting {
   case .significantChange(let thresholdStdDev, let anomalyInfluence):
     tagged = significantChangePeakFinder(subject: smoothed,
@@ -260,7 +260,7 @@ fileprivate func pipeline<P: Publisher>(_ subject: P, minimumPeriod: Int, maximu
   return tagged
 }
 
-public class PeakDetector<Input : PeakAwarePoint, Failure : Error> : Publisher {
+public class PeakDetector<Input : PeakAwareSample, Failure : Error> : Publisher {
   public typealias Output = Input
   fileprivate let publisher : AnyPublisher<Output, Failure>
   
@@ -279,8 +279,8 @@ public class PeakDetector<Input : PeakAwarePoint, Failure : Error> : Publisher {
   }
 }
 
-public class TransformingPeakDetector<Input : PeakAwarePoint, Failure : Error> : Publisher {
-  public typealias Output = SourcedPoint2D<Input>
+public class TransformingPeakDetector<Input : PeakAwareSample, Failure : Error> : Publisher {
+  public typealias Output = DerivedSample<Input>
   fileprivate let publisher : AnyPublisher<Output, Failure>
   
   fileprivate init<P: Publisher>(_ upstream: P, minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) where P.Failure == Failure, P.Output == Input {

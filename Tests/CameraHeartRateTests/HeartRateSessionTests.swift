@@ -71,7 +71,7 @@ final class HeartRateSessionTests: XCTestCase {
   private func pulseStats(seconds: Double, startSeconds: Double = 0) -> [FrameEvent<ColorStat>] {
     let durationMs = seconds * 1000
     return pulseTrain(peaksMs: regularPeaks(intervalMs: 1000, durationMs: durationMs, marginMs: 500), fps: fps, durationMs: durationMs)
-      .map { .frame(stat(red: 0.6 + 0.1 * $0.y), seconds: startSeconds + $0.x / 1000) }
+      .map { .frame(stat(red: 0.6 + 0.1 * $0.value), seconds: startSeconds + $0.timeMs / 1000) }
   }
 
   private func stat(red: Double) -> ColorStat {
@@ -100,10 +100,10 @@ final class HeartRateSessionTests: XCTestCase {
     wait(for: [recording.done], timeout: 10)
 
     let beats = recording.beats
-    XCTAssertGreaterThanOrEqual(beats.count, 17, "\(beats.map(\.ms))")
+    XCTAssertGreaterThanOrEqual(beats.count, 17, "\(beats.map(\.timeMs))")
     XCTAssertNil(beats.first?.intervalMs, "the first beat has nothing to measure from")
     for beat in beats.dropFirst() {
-      XCTAssertEqual(try XCTUnwrap(beat.intervalMs), 1000, accuracy: 40, "\(beats.map(\.ms))")
+      XCTAssertEqual(try XCTUnwrap(beat.intervalMs), 1000, accuracy: 40, "\(beats.map(\.timeMs))")
       XCTAssertEqual(try XCTUnwrap(beat.bpm), 60, accuracy: 3)
     }
     XCTAssertEqual(try XCTUnwrap(bpm(recording.summary)), 60, accuracy: 2)
@@ -112,7 +112,7 @@ final class HeartRateSessionTests: XCTestCase {
     let realTimeFrames = events.count - 2
     XCTAssertEqual(recording.signal.filter { !$0.isInterpolated }.count, realTimeFrames)
     XCTAssertEqual(recording.signal.filter(\.isInterpolated).count, realTimeFrames - 1)
-    XCTAssertEqual(recording.beats.map(\.ms), recording.signal.filter(\.isPeak).map(\.ms))
+    XCTAssertEqual(recording.beats.map(\.timeMs), recording.signal.filter(\.isPeak).map(\.timeMs))
     guard case .finished = recording.beatsCompletion else { return XCTFail("beats should finish with the source") }
   }
 
@@ -136,9 +136,9 @@ final class HeartRateSessionTests: XCTestCase {
     let recording = SessionRecording(session)
     try session.start()
     wait(for: [recording.done], timeout: 10)
-    XCTAssertEqual(recording.signal.first?.ms, 0)
+    XCTAssertEqual(recording.signal.first?.timeMs, 0)
     // the real-time signal stops two frames before the end (see `interpolating`)
-    XCTAssertEqual(try XCTUnwrap(recording.signal.last?.ms), 10_000 - 3 * 1000 / fps, accuracy: 1e-6)
+    XCTAssertEqual(try XCTUnwrap(recording.signal.last?.timeMs), 10_000 - 3 * 1000 / fps, accuracy: 1e-6)
   }
 
   // MARK: lifecycle
@@ -175,7 +175,7 @@ final class HeartRateSessionTests: XCTestCase {
     let session = statSession(TestFrameSource(fps: fps, camera))
     let recording = SessionRecording(session)
     try session.start()
-    session.mark("later", atMs: 4000)
+    session.mark("later", atTimeMs: 4000)
     pulseStats(seconds: 6).forEach(camera.send)
     session.stop()
     wait(for: [recording.done], timeout: 10)

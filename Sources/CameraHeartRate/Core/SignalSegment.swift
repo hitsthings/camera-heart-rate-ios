@@ -20,13 +20,13 @@ extension Array where Element : SignalSegment {
   }
 }
 
-public struct SegmentPoints<Point:Point2D> : SignalSegment {
+public struct SegmentPoints<Sample:SignalSample> : SignalSegment {
   
   public let startMs: Double
   public let endMs: Double
-  public let points : [Point]
+  public let points : [Sample]
   
-  public init(startMs: Double, endMs: Double, _ points: [Point]) {
+  public init(startMs: Double, endMs: Double, _ points: [Sample]) {
     self.startMs = startMs
     self.endMs = endMs
     self.points = points
@@ -40,9 +40,9 @@ public struct SegmentPoints<Point:Point2D> : SignalSegment {
   }
 }
 
-public func toSegment<Point:Point2D>(points: [Point]) -> SegmentPoints<Point>? {
+public func toSegment<Sample:SignalSample>(points: [Sample]) -> SegmentPoints<Sample>? {
   if points.isEmpty {
     return nil
   }
-  return SegmentPoints(startMs: points.first!.x, endMs: points.last!.x, points)
+  return SegmentPoints(startMs: points.first!.timeMs, endMs: points.last!.timeMs, points)
 }
