@@ -18,64 +18,73 @@ public enum PlacementSuggestion : String, CaseIterable, CustomDebugStringConvert
   public var debugDescription: String { rawValue }
 }
 
-/// Rolling signal quality (0–1) every 2 s, paired with the most common finger-placement suggestion of
-/// the latest second of frames.
-///
-/// Values are delivered on whatever queue the inputs are; use `receive(on:)` to move them (for
-/// example to the main queue for UI). Each subscription keeps its own statistics.
-public func realTimeQuality<Element : PeakAwareSample, E>(
-    signal: AnyPublisher<Element, E>, signalFPS: Double,
-    frameInfo: AnyPublisher<FrameInfo, E>, frameInfoFPS: Double
-) -> AnyPublisher<(PlacementSuggestion, Double), E> {
-  Deferred { () -> AnyPublisher<(PlacementSuggestion, Double), E> in
-    let runningStats = RunningIntervalStats(
-      min: Int(minimumHeartBeatDurationMs),
-      max: Int(maximumHeartBeatDurationMs),
-      // 33ms error margin seems fine - less than one frame.
-      // With 2307ms max and 272ms min, we get 62 buckets, so we'll get within ~2% of the actual percentile
-      errorMargin: 33
-    )
+extension Publisher where Output : PeakAwareSample {
+  /// Rolling signal quality (0–1) every 2 s of this peak-marked signal, paired with the most common
+  /// finger-placement suggestion of the latest second of `frames`.
+  ///
+  /// Values are delivered on whatever queue the inputs are; use `receive(on:)` to move them (for
+  /// example to the main queue for UI). Each subscription keeps its own statistics.
+  /// - Parameters:
+  ///   - samplesPerSecond: the signal's rate, including any interpolated samples.
+  ///   - frames: the frames the signal was read from, for the placement suggestion.
+  ///   - framesPerSecond: the frames' rate.
+  public func realTimeQuality<Frames: Publisher>(samplesPerSecond: Double, frames: Frames,
+                                                 framesPerSecond: Double) -> AnyPublisher<QualityReading, Failure>
+  where Frames.Output == FrameInfo, Frames.Failure == Failure {
+    let signal = self
+    let signalFPS = samplesPerSecond, frameInfo = frames, frameInfoFPS = framesPerSecond
+    return Deferred { () -> AnyPublisher<QualityReading, Failure> in
+      let runningStats = RunningIntervalStats(
+        min: Int(minimumHeartBeatDurationMs),
+        max: Int(maximumHeartBeatDurationMs),
+        // 33ms error margin seems fine - less than one frame.
+        // With 2307ms max and 272ms min, we get 62 buckets, so we'll get within ~2% of the actual percentile
+        errorMargin: 33
+      )
 
-    let chunkSize = max(1, Int(2 * signalFPS)) // collect chunks of 2s so that we can make a new reading every 2s
-    let chunksToProcess = 3 // calculate quality across last 3 chunks (aka 6s) for more reliability
-    let intervalSegments : AnyPublisher<SegmentIntervals, E> = signal
-      .collect(chunkSize)
-      .compactMap({ chunk in
-        // ignore the last chunk since we don't need real-time info at the end of the stream.
-        if chunk.count < chunkSize { return nil }
-        guard let segment = toSegment(points:chunk) else { return nil }
-        let intervalSegment = toIntervals(segment: toPeaks(segment: segment))
-        runningStats.send(intervalSegment)
-        return intervalSegment
-      })
-      .eraseToAnyPublisher()
-    let qualityWindows : AnyPublisher<Double, E> =
-      windowing(publisher:intervalSegments, size:chunksToProcess)
-      .compactMap {
-        guard let stats = runningStats.getStats() else {
-          // no peaks were in the sane range :(
-          return nil
+      let chunkSize = Swift.max(1, Int(2 * signalFPS)) // collect chunks of 2s so that we can make a new reading every 2s
+      let chunksToProcess = 3 // calculate quality across last 3 chunks (aka 6s) for more reliability
+      let intervalSegments : AnyPublisher<SegmentIntervals, Failure> = signal
+        .collect(chunkSize)
+        .compactMap({ chunk in
+          // ignore the last chunk since we don't need real-time info at the end of the stream.
+          if chunk.count < chunkSize { return nil }
+          guard let segment = toSegment(points:chunk) else { return nil }
+          let intervalSegment = toIntervals(segment: toPeaks(segment: segment))
+          runningStats.send(intervalSegment)
+          return intervalSegment
+        })
+        .eraseToAnyPublisher()
+      let qualityWindows : AnyPublisher<Double, Failure> =
+        windowing(publisher:intervalSegments, size:chunksToProcess)
+        .compactMap {
+          guard let stats = runningStats.getStats() else {
+            // no peaks were in the sane range :(
+            return nil
+          }
+          guard let segment = $0.join() else { return nil }
+          return determineSegmentQuality(segment, median: stats.median, p10: stats.p10, p90: stats.p90).quality
         }
-        guard let segment = $0.join() else { return nil }
-        return determineSegmentQuality(segment, median: stats.median, p10: stats.p10, p90: stats.p90).quality
-      }
-      .eraseToAnyPublisher()
+        .eraseToAnyPublisher()
 
-    let suggestionChunkSize = max(1, Int(frameInfoFPS)) // new reading every second
-    let suggestions = frameInfo
-      .map({ placementSuggestion(for: $0.colorStat) })
-      .collect(suggestionChunkSize)
-      .compactMap({ frameSuggestions -> PlacementSuggestion? in
-        if frameSuggestions.count < suggestionChunkSize { // don't process last one
-          return nil
-        }
-        return mostCommonSuggestion(frameSuggestions)
-      })
-      .eraseToAnyPublisher()
+      let suggestionChunkSize = Swift.max(1, Int(frameInfoFPS)) // new reading every second
+      let suggestions = frameInfo
+        .map({ placementSuggestion(for: $0.colorStat) })
+        .collect(suggestionChunkSize)
+        .compactMap({ frameSuggestions -> PlacementSuggestion? in
+          if frameSuggestions.count < suggestionChunkSize { // don't process last one
+            return nil
+          }
+          return mostCommonSuggestion(frameSuggestions)
+        })
+        .eraseToAnyPublisher()
 
-    return suggestions.combineLatest(qualityWindows).eraseToAnyPublisher()
+      return suggestions.combineLatest(qualityWindows)
+        .map { QualityReading(quality: $1, suggestion: $0) }
+        .eraseToAnyPublisher()
+    }
+    .eraseToAnyPublisher()
   }
-  .eraseToAnyPublisher()
 }
 
 /// Ties go to the earlier suggestion in this list, so an evenly split second gives no hint.
@@ -375,25 +384,29 @@ public struct DroppedFrameRange: Codable, Equatable {
 
 fileprivate let CUTOFF_MS = 1000.0
 
-public func asRanges<P: Publisher, E>(_ frames : P, fps: Double) -> AnyPublisher<DroppedFrameRange, E>
-where P.Output == DroppedFrameInfo, P.Failure == E {
-  return Deferred { () -> BatchingPublisher<DroppedFrameInfo, E> in
-    var lastDroppedMs : Double = 0
-    return frames.collect(until: {
-      let diff = $0.timeMs - lastDroppedMs
-      lastDroppedMs = $0.timeMs
-      return diff > CUTOFF_MS
-    })
+extension Publisher where Output == DroppedFrameInfo {
+  /// Groups dropped frames less than a second apart into ranges, each lasting until one frame after
+  /// its last dropped frame. Each subscription keeps its own state.
+  public func droppedFrameRanges(framesPerSecond fps: Double) -> AnyPublisher<DroppedFrameRange, Failure> {
+    let frames = self
+    return Deferred { () -> BatchingPublisher<DroppedFrameInfo, Failure> in
+      var lastDroppedMs : Double = 0
+      return frames.collect(until: {
+        let diff = $0.timeMs - lastDroppedMs
+        lastDroppedMs = $0.timeMs
+        return diff > CUTOFF_MS
+      })
+    }
+      .compactMap({ (batch : [DroppedFrameInfo]) -> DroppedFrameRange? in
+        if batch.isEmpty {
+          return nil
+        }
+        // A dropped frame occupies a whole frame slot, so the range ends one frame duration
+        // (1000/fps ms) after the last dropped frame.
+        let frameDurationMs = 1000 / fps
+        return DroppedFrameRange(startMs: batch.first!.timeMs, endMs: batch.last!.timeMs + frameDurationMs,
+                                 count: batch.count)
+      })
+      .eraseToAnyPublisher()
   }
-    .compactMap({ (batch : [DroppedFrameInfo]) -> DroppedFrameRange? in
-      if batch.isEmpty {
-        return nil
-      }
-      // A dropped frame occupies a whole frame slot, so the range ends one frame duration
-      // (1000/fps ms) after the last dropped frame.
-      let frameDurationMs = 1000 / fps
-      return DroppedFrameRange(startMs: batch.first!.timeMs, endMs: batch.last!.timeMs + frameDurationMs,
-                               count: batch.count)
-    })
-    .eraseToAnyPublisher()
 }
