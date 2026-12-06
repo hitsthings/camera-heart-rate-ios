@@ -36,8 +36,8 @@ final class PixelBufferFrameTests: XCTestCase {
     XCTAssertEqual(pb.layout, .bgra8)
     XCTAssertGreaterThanOrEqual(pb.bytesPerRow, 64 * 4)
     let stat = try XCTUnwrap(ColorStatReducer().colorStat(of: pb))
-    XCTAssertEqual(stat.rgb.red, 150.0 / 255, accuracy: 1e-9)
-    XCTAssertEqual([stat.minR, stat.maxR, stat.minG, stat.maxG], [100, 200, 40, 40])
+    XCTAssertEqual(stat.mean.red, 150.0 / 255, accuracy: 1e-9)
+    XCTAssertEqual([stat.red, stat.green], [100...200, 40...40])
   }
 
   func testPlanarBuffersAreNotRead() throws {

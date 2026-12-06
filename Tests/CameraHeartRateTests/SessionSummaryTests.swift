@@ -54,8 +54,8 @@ class SessionSummaryTests: XCTestCase {
   }
   
   fileprivate func assertSummary(signal: TestSignal, _ expected : ExpectedSummary,
-                                 getStrategy: @escaping (Double) -> PeakDetectionStrategy = { fps in
-    PeakDetectionStrategy(smoothing: .none, // .bandpass(samplingHz: fps, minimumHz: 0.1, maximumHz: 10, order: 1),
+                                 strategy: @escaping (Double) -> PeakDetectionStrategy = { fps in
+    PeakDetectionStrategy(smoothing: .none, // .bandpass(samplingHz: fps, lowHz: 0.1, highHz: 10, sections: 1),
                           detecting: .difference(threshold: 0)) }) throws {
     let interpolator = SampleInterpolator(
       interpolator:CubicSplineInterpolator(boundary: .natural),
@@ -66,8 +66,8 @@ class SessionSummaryTests: XCTestCase {
     }
     
     let summary = summarize(signal.points, dropped: [], marks: [],
-                            FPS: 30, interpolator: interpolator, adding: 7,
-                            includeRawData: false, getStrategy: getStrategy)
+                            framesPerSecond: 30, interpolator: interpolator, adding: 7,
+                            includeRawData: false, strategy: strategy)
     XCTAssertEqual(summary.segments.count, 1)
     
     let segment = summary.segments[0]
@@ -169,7 +169,7 @@ class SessionSummaryTests: XCTestCase {
       quality: 1,
       rmssd: 0,
       bpm: 60
-    ), getStrategy: { _ in self.sigChangeStrategy })
+    ), strategy: { _ in self.sigChangeStrategy })
   }
 
   func testLowRmssdExtraPeaksWithSigChange() throws {
@@ -182,7 +182,7 @@ class SessionSummaryTests: XCTestCase {
       rmssd: 0, rmssdEpsilon: 30,
       bpm: 60, bpmEpsilon: 2,
       count: lowRmssdExtraPeaks.intervals.count - 3 // the second short one gets lumped into the following
-    ), getStrategy: { _ in self.sigChangeStrategy })
+    ), strategy: { _ in self.sigChangeStrategy })
   }
   
   func testLowRmssdSkippedPeakWithSigChange() throws {
@@ -198,7 +198,7 @@ class SessionSummaryTests: XCTestCase {
       rmssdEpsilon: 30,
       bpm: 60,
       count: lowRmssdSkippedPeak.intervals.count - 3 // the following good peak gets lumped into the long one for some reason....
-    ), getStrategy: { _ in self.sigChangeStrategy })
+    ), strategy: { _ in self.sigChangeStrategy })
   }
 
   func testHighRmssdWithSigChange() throws {
@@ -211,7 +211,7 @@ class SessionSummaryTests: XCTestCase {
       quality: 1,
       rmssd: 362,
       bpm: 45
-    ), getStrategy: { _ in self.sigChangeStrategy })
+    ), strategy: { _ in self.sigChangeStrategy })
   }
   
   func testHighRmssdExtraPeaksWithSigChange() throws {
@@ -224,7 +224,7 @@ class SessionSummaryTests: XCTestCase {
       quality: 0.9473684210526316,
       rmssd: 362,
       bpm: 45
-    ), getStrategy: { _ in self.sigChangeStrategy })
+    ), strategy: { _ in self.sigChangeStrategy })
   }
   func testHighRmssdSkippedPeaksWithSigChange() throws {
     try XCTSkipUnless(false, "Too much variance on fake signal. Not worth testing in this state")
@@ -236,7 +236,7 @@ class SessionSummaryTests: XCTestCase {
       quality: 0.9736842105263158,
       rmssd: 362,
       bpm: 45
-    ), getStrategy: { _ in self.sigChangeStrategy })
+    ), strategy: { _ in self.sigChangeStrategy })
   }
 
   // MARK: summary edge cases
@@ -248,7 +248,7 @@ class SessionSummaryTests: XCTestCase {
       points.forEach(i.send)
       return i
     }()
-    return summarize(points, dropped: [], marks: [], FPS: 30, interpolator: interpolator, adding: 7, includeRawData: false)
+    return summarize(points, dropped: [], marks: [], framesPerSecond: 30, interpolator: interpolator, adding: 7, includeRawData: false)
   }
 
   func testSegmentWithNoGoodIntervalsHasFiniteStats() throws {
@@ -267,7 +267,7 @@ class SessionSummaryTests: XCTestCase {
     try skipKnownBug("summarize does not send the points to a fresh interpolator")
     // A pulse riding on a large offset: interpolated points must follow the signal, not default to 0.
     let points = pulseTrain(peaksMs: regularPeaks(intervalMs: 1000, durationMs: 20_000), fps: 30, durationMs: 20_000, offset: 10)
-    let summary = summarize(points, dropped: [], marks: [], FPS: 30, interpolator: freshInterpolator(), adding: 7, includeRawData: true)
+    let summary = summarize(points, dropped: [], marks: [], framesPerSecond: 30, interpolator: freshInterpolator(), adding: 7, includeRawData: true)
     let raw = summary.rawData
     XCTAssertFalse(raw.isEmpty)
     for sample in raw {

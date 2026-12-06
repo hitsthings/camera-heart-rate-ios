@@ -4,34 +4,18 @@
 import Foundation
 import Combine
 
-@objc
-public enum DetectorSuggestion : Int , RawRepresentable, CustomDebugStringConvertible {
-  
+/// What the user could change about how their finger covers the camera to get a cleaner signal.
+public enum PlacementSuggestion : String, CaseIterable, CustomDebugStringConvertible {
+  /// The placement is fine.
   case none
-  case coverWholeCamera
+  /// Part of the lens is uncovered: cover the whole lens and the torch.
+  case coverWholeLens
+  /// Pressing so hard that blood is squeezed out of the fingertip.
   case pressLighter
+  /// Too light, or not quite over the lens: the torch shines straight through.
   case pressHarder
-  
-  public typealias RawValue = String
-  public var rawValue: RawValue {
-    switch self {
-    case .none: return "none"
-    case .coverWholeCamera: return "coverWholeCamera"
-    case .pressLighter: return "pressLighter"
-    case .pressHarder: return "pressHarder"
-    }
-  }
-  public init?(rawValue: RawValue) {
-    switch rawValue {
-    case "none": self = .none
-    case "coverWholeCamera": self = .coverWholeCamera
-    case "pressLighter": self = .pressLighter
-    case "pressHarder": self = .pressHarder
-    default: return nil
-    }
-  }
-  
-  public var debugDescription: String { get { rawValue } }
+
+  public var debugDescription: String { rawValue }
 }
 
 /// Rolling signal quality (0–1) every 2 s, paired with the most common finger-placement suggestion of
@@ -42,8 +26,8 @@ public enum DetectorSuggestion : Int , RawRepresentable, CustomDebugStringConver
 public func realTimeQuality<Element : PeakAwareSample, E>(
     signal: AnyPublisher<Element, E>, signalFPS: Double,
     frameInfo: AnyPublisher<FrameInfo, E>, frameInfoFPS: Double
-) -> AnyPublisher<(DetectorSuggestion, Double), E> {
-  Deferred { () -> AnyPublisher<(DetectorSuggestion, Double), E> in
+) -> AnyPublisher<(PlacementSuggestion, Double), E> {
+  Deferred { () -> AnyPublisher<(PlacementSuggestion, Double), E> in
     let runningStats = RunningIntervalStats(
       min: Int(minimumHeartBeatDurationMs),
       max: Int(maximumHeartBeatDurationMs),
@@ -79,9 +63,9 @@ public func realTimeQuality<Element : PeakAwareSample, E>(
 
     let suggestionChunkSize = max(1, Int(frameInfoFPS)) // new reading every second
     let suggestions = frameInfo
-      .map({ detectorSuggestion(for: $0.colorStat) })
+      .map({ placementSuggestion(for: $0.colorStat) })
       .collect(suggestionChunkSize)
-      .compactMap({ frameSuggestions -> DetectorSuggestion? in
+      .compactMap({ frameSuggestions -> PlacementSuggestion? in
         if frameSuggestions.count < suggestionChunkSize { // don't process last one
           return nil
         }
@@ -95,12 +79,12 @@ public func realTimeQuality<Element : PeakAwareSample, E>(
 }
 
 /// Ties go to the earlier suggestion in this list, so an evenly split second gives no hint.
-fileprivate let suggestionPriority : [DetectorSuggestion] = [.none, .coverWholeCamera, .pressLighter, .pressHarder]
+fileprivate let suggestionPriority : [PlacementSuggestion] = [.none, .coverWholeLens, .pressLighter, .pressHarder]
 
 /// The most frequent suggestion; ties are broken by `suggestionPriority`.
-func mostCommonSuggestion(_ suggestions: [DetectorSuggestion]) -> DetectorSuggestion? {
+func mostCommonSuggestion(_ suggestions: [PlacementSuggestion]) -> PlacementSuggestion? {
   if suggestions.isEmpty { return nil }
-  var counts : [DetectorSuggestion:Int] = [:]
+  var counts : [PlacementSuggestion:Int] = [:]
   for suggestion in suggestions {
     counts[suggestion, default: 0] += 1
   }
@@ -108,40 +92,40 @@ func mostCommonSuggestion(_ suggestions: [DetectorSuggestion]) -> DetectorSugges
   return suggestionPriority.max(by: { counts[$0, default: 0] < counts[$1, default: 0] })
 }
 
-/// `ColorStat.rgb` channels are 0.0–1.0 averages; the min/max fields are raw 0–255 pixel values.
+/// `ColorStat.mean` channels are 0.0–1.0 averages; the ranges are raw 0–255 pixel values.
 fileprivate let whiteishThreshold = 150.0 / 255.0
 fileprivate let significantRedThreshold = 200.0 / 255.0
 fileprivate let noRedMaxPixel: UInt8 = 200
 
 /// Suggests how the user should adjust their finger, based on a single frame's colour statistics.
-func detectorSuggestion(for colorStat: ColorStat) -> DetectorSuggestion {
+func placementSuggestion(for colorStat: ColorStat) -> PlacementSuggestion {
   // Widened to Int: an inverted range (min > max, e.g. stats over an empty region) counts as 0
   // instead of trapping on UInt8 underflow.
-  func range(_ min: UInt8, _ max: UInt8) -> Int { Swift.max(0, Int(max) - Int(min)) }
-  let brightnessRange = range(colorStat.minV, colorStat.maxV)
+  func spread(_ range: ClosedRange<UInt8>) -> Int { Int(range.upperBound) - Int(range.lowerBound) }
+  let brightnessRange = spread(colorStat.brightness)
   // at least two colors have larger variance than brightness does
   let highVarianceHue = (
-    (range(colorStat.minR, colorStat.maxR) > brightnessRange ? 1 : 0) +
-    (range(colorStat.minG, colorStat.maxG) > brightnessRange ? 1 : 0) +
-    (range(colorStat.minB, colorStat.maxB) > brightnessRange ? 1 : 0)
+    (spread(colorStat.red) > brightnessRange ? 1 : 0) +
+    (spread(colorStat.green) > brightnessRange ? 1 : 0) +
+    (spread(colorStat.blue) > brightnessRange ? 1 : 0)
   ) >= 2
 
   // all colors nearish to white (allowing for non-white areas around the edges)
-  let whiteish = colorStat.rgb.red > whiteishThreshold
-    && colorStat.rgb.blue > whiteishThreshold
-    && colorStat.rgb.green > whiteishThreshold
+  let whiteish = colorStat.mean.red > whiteishThreshold
+    && colorStat.mean.blue > whiteishThreshold
+    && colorStat.mean.green > whiteishThreshold
 
   if whiteish && !highVarianceHue { // direct flash showing often when finger is a bit too far from camera
     return .pressHarder
   }
 
-  let significantRed = colorStat.rgb.red > significantRedThreshold
-  let noRed = colorStat.maxR < noRedMaxPixel
-  let significantNonRed = max(colorStat.rgb.blue, colorStat.rgb.green) > colorStat.rgb.red / 3
+  let significantRed = colorStat.mean.red > significantRedThreshold
+  let noRed = colorStat.red.upperBound < noRedMaxPixel
+  let significantNonRed = max(colorStat.mean.blue, colorStat.mean.green) > colorStat.mean.red / 3
 
   return highVarianceHue // multiple colors showing in the frame
     ? significantNonRed
-      ? .coverWholeCamera // it's probably at least partially uncovered since a covered frame would be mostly uniform
+      ? .coverWholeLens // it's probably at least partially uncovered since a covered frame would be mostly uniform
       : .pressHarder // else likely to be dark edges of the frame
     // else it's probably covered, just badly
     : significantRed && significantNonRed
@@ -150,7 +134,7 @@ func detectorSuggestion(for colorStat: ColorStat) -> DetectorSuggestion {
       // if it's not at all red (no pixel reaches 200/255)
       // something else is maybe showing through.
       // TODO - possible we have an exposure issue and need to recalibrate
-      : noRed ? .coverWholeCamera : .none
+      : noRed ? .coverWholeLens : .none
 }
 
 struct QualityInfo {

@@ -5,33 +5,23 @@ import Foundation
 
 /// Per-frame colour statistics for a camera frame (or any other optical sensor sample).
 public struct ColorStat {
-  // 0.0 - 1.0 RGB values
-  public let rgb : RGBA
+  /// The frame's mean colour, each channel 0–1.
+  public let mean : RGBA
 
-  // 0 - 255 pixel values
-  public let minR : UInt8
-  public let maxR : UInt8
+  /// The darkest to brightest pixel value in each channel, 0–255.
+  public let red : ClosedRange<UInt8>
+  public let green : ClosedRange<UInt8>
+  public let blue : ClosedRange<UInt8>
+  /// The darkest to brightest pixel brightness, `(r + g + b) / 3`, 0–255.
+  public let brightness : ClosedRange<UInt8>
 
-  public let minG : UInt8
-  public let maxG : UInt8
-
-  public let minB : UInt8
-  public let maxB : UInt8
-
-  // max of (r+g+b)/3
-  public let minV : UInt8
-  public let maxV : UInt8
-
-  public init(rgb: RGBA, minR: UInt8, maxR: UInt8, minG: UInt8, maxG: UInt8, minB: UInt8, maxB: UInt8, minV: UInt8, maxV: UInt8) {
-    self.rgb = rgb
-    self.minR = minR
-    self.maxR = maxR
-    self.minG = minG
-    self.maxG = maxG
-    self.minB = minB
-    self.maxB = maxB
-    self.minV = minV
-    self.maxV = maxV
+  public init(mean: RGBA, red: ClosedRange<UInt8>, green: ClosedRange<UInt8>, blue: ClosedRange<UInt8>,
+              brightness: ClosedRange<UInt8>) {
+    self.mean = mean
+    self.red = red
+    self.green = green
+    self.blue = blue
+    self.brightness = brightness
   }
 }
 

@@ -76,8 +76,8 @@ final class HeartRateSessionTests: XCTestCase {
 
   private func stat(red: Double) -> ColorStat {
     let r = UInt8(red * 255)
-    return ColorStat(rgb: RGBA(red: red, green: 0.05, blue: 0.05, alpha: 1),
-                     minR: r &- 10, maxR: r &+ 5, minG: 10, maxG: 15, minB: 10, maxB: 15, minV: 75, maxV: 85)
+    return ColorStat(mean: RGBA(red: red, green: 0.05, blue: 0.05, alpha: 1),
+                     red: (r > 10 ? r - 10 : 0)...(r < 250 ? r + 5 : 255), green: 10...15, blue: 10...15, brightness: 75...85)
   }
 
   private func statSession(_ source: TestFrameSource<ColorStat>, options: HeartRateSession.Options = .init()) -> HeartRateSession {
@@ -119,7 +119,7 @@ final class HeartRateSessionTests: XCTestCase {
     let stats = pulseStats(seconds: 15)
     let images: [FrameEvent<PixelImage>] = stats.map { event in
       guard case let .frame(stat, seconds) = event else { fatalError() }
-      let r = UInt8(stat.rgb.red * 255)
+      let r = UInt8(stat.mean.red * 255)
       return .frame(makeImage(width: 16, height: 12) { _, _ in (r, 13, 13) }, seconds: seconds)
     }
     let session = HeartRateSession(source: TestFrameSource(fps: fps, images.publisher.setFailureType(to: Error.self)))

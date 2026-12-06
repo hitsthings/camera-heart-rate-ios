@@ -49,7 +49,7 @@ final class DetectionHelperTests: XCTestCase {
   }
 
   func testTheDefaultStrategyFindsAPulse() {
-    let found = pulse.filterPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: getBestStrategy(samplingHz: fps))
+    let found = pulse.filterPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: PeakDetectionStrategy.best(samplingHz: fps))
     XCTAssertEqual(found.count, 9)
   }
 
@@ -82,19 +82,19 @@ final class DetectionHelperTests: XCTestCase {
 
   func testTheSummaryCanIncludeEveryProcessedPoint() throws {
     let points = pulseTrain(peaksMs: regularPeaks(intervalMs: 1000, durationMs: 20_000), fps: fps, durationMs: 20_000)
-    let summary = summarize(points, dropped: [], marks: [], FPS: fps, interpolator: freshInterpolator(), adding: 1, includeRawData: true)
+    let summary = summarize(points, dropped: [], marks: [], framesPerSecond: fps, interpolator: freshInterpolator(), adding: 1, includeRawData: true)
     let raw = summary.rawData
     XCTAssertEqual(raw.count, 2 * points.count - 1)
     XCTAssertEqual(raw.filter(\.isInterpolated).count, points.count - 1)
     XCTAssertEqual(raw.filter(\.isPeak).count, 19)
 
-    let lean = summarize(points, dropped: [], marks: [], FPS: fps, interpolator: freshInterpolator(), adding: 1, includeRawData: false)
+    let lean = summarize(points, dropped: [], marks: [], framesPerSecond: fps, interpolator: freshInterpolator(), adding: 1, includeRawData: false)
     XCTAssertEqual(lean.rawData.count, 0)
   }
 
   func testASingleBeatGivesNoHeartRate() throws {
     let points = pulseTrain(peaksMs: [1500], fps: fps, durationMs: 3000)
-    let summary = summarize(points, dropped: [], marks: [], FPS: fps, interpolator: freshInterpolator(), adding: 1, includeRawData: false)
+    let summary = summarize(points, dropped: [], marks: [], framesPerSecond: fps, interpolator: freshInterpolator(), adding: 1, includeRawData: false)
     let stats = try XCTUnwrap(firstSegmentStats(summary))
     XCTAssertEqual(stats.intervalCount, 0)
     XCTAssertEqual(stats.bpm, 0)
@@ -133,8 +133,8 @@ final class DetectionHelperTests: XCTestCase {
 
   func testDarkEdgesWithAStrongRedCentreMeanPressHarder() {
     // a covered lens with dark corners: colours vary across the frame but the frame is almost all red
-    let stat = ColorStat(rgb: RGBA(red: 0.6, green: 0.02, blue: 0.02, alpha: 1),
-                         minR: 0, maxR: 250, minG: 0, maxG: 60, minB: 0, maxB: 30, minV: 0, maxV: 50)
-    XCTAssertEqual(detectorSuggestion(for: stat), .pressHarder)
+    let stat = ColorStat(mean: RGBA(red: 0.6, green: 0.02, blue: 0.02, alpha: 1),
+                         red: 0...250, green: 0...60, blue: 0...30, brightness: 0...50)
+    XCTAssertEqual(placementSuggestion(for: stat), .pressHarder)
   }
 }

@@ -5,10 +5,10 @@ import Foundation
 
 /// Digital Butterworth filters built as cascades of second-order sections (biquads).
 ///
-/// Each filter of order `2 * numSections` is designed from the analog Butterworth
+/// Each filter of order `2 * sections` is designed from the analog Butterworth
 /// prototype, whose poles lie evenly spaced on the left half of the unit circle. Each
 /// conjugate pole pair becomes one biquad with quality factor
-/// `Q_k = 1 / (2 sin((2k + 1)π / (4 * numSections)))`, discretised with the bilinear
+/// `Q_k = 1 / (2 sin((2k + 1)π / (4 * sections)))`, discretised with the bilinear
 /// transform and the cutoff pre-warped (`K = tan(π fc / fs)`), so the digital filter
 /// is exactly −3 dB at the requested cutoff and maximally flat in the passband.
 
@@ -33,15 +33,15 @@ struct Biquad {
 
 enum ButterworthKind { case lowPass, highPass }
 
-/// The biquads of a Butterworth low- or high-pass filter of order `2 * numSections`.
+/// The biquads of a Butterworth low- or high-pass filter of order `2 * sections`.
 ///
 /// Configurations with nothing to filter give no sections (an identity filter) instead of failing,
 /// since they can come from runtime values such as a dropped frame rate: fewer than one section,
 /// a low-pass cutoff at or above the Nyquist frequency, or a high-pass cutoff at or below 0 Hz.
-func butterworthSections(_ kind: ButterworthKind, cutoffHz: Double, numSections: Int, sampleHz: Double) -> [Biquad] {
+func butterworthSections(_ kind: ButterworthKind, cutoffHz: Double, sections: Int, sampleHz: Double) -> [Biquad] {
   precondition(sampleHz > 0 && sampleHz.isFinite, "sample rate must be positive")
   precondition(!cutoffHz.isNaN, "cutoff must be a number")
-  guard numSections >= 1 else { return [] }
+  guard sections >= 1 else { return [] }
   switch kind {
   case .lowPass:
     precondition(cutoffHz > 0, "low-pass cutoff \(cutoffHz) Hz must be above 0 Hz")
@@ -51,10 +51,10 @@ func butterworthSections(_ kind: ButterworthKind, cutoffHz: Double, numSections:
     if cutoffHz <= 0 { return [] }
   }
 
-  let order = 2 * numSections
+  let order = 2 * sections
   let k = tan(Double.pi * cutoffHz / sampleHz)
   let k2 = k * k
-  return (0..<numSections).map { i in
+  return (0..<sections).map { i in
     let q = 1 / (2 * sin(Double(2 * i + 1) * Double.pi / Double(2 * order)))
     let norm = 1 / (1 + k / q + k2)
     let a1 = 2 * (k2 - 1) * norm
@@ -69,53 +69,53 @@ func butterworthSections(_ kind: ButterworthKind, cutoffHz: Double, numSections:
   }
 }
 
-/// A Butterworth low-pass filter of order `2 * numSections`, with unity gain at DC
-/// and −3 dB at `cutoffHz`. A cutoff at or above the Nyquist frequency, or `numSections < 1`,
+/// A Butterworth low-pass filter of order `2 * sections`, with unity gain at DC
+/// and −3 dB at `cutoffHz`. A cutoff at or above the Nyquist frequency, or `sections < 1`,
 /// passes the input through unchanged.
 public final class ButterworthLowPass: Filter {
-  private var sections: [Biquad]
+  private var biquads: [Biquad]
 
-  public init(cutoffHz: Double, numSections: Int, sampleHz: Double) {
-    sections = butterworthSections(.lowPass, cutoffHz: cutoffHz, numSections: numSections, sampleHz: sampleHz)
+  public init(cutoffHz: Double, sections: Int, sampleHz: Double) {
+    biquads = butterworthSections(.lowPass, cutoffHz: cutoffHz, sections: sections, sampleHz: sampleHz)
   }
 
   public func receive(_ input: Double) -> Double {
     var y = input
-    for i in sections.indices { y = sections[i].receive(y) }
+    for i in biquads.indices { y = biquads[i].receive(y) }
     return y
   }
 }
 
-/// A Butterworth high-pass filter of order `2 * numSections`, with unity gain at the
-/// Nyquist frequency and −3 dB at `cutoffHz`. A cutoff at or below 0 Hz, or `numSections < 1`,
+/// A Butterworth high-pass filter of order `2 * sections`, with unity gain at the
+/// Nyquist frequency and −3 dB at `cutoffHz`. A cutoff at or below 0 Hz, or `sections < 1`,
 /// passes the input through unchanged.
 public final class ButterworthHighPass: Filter {
-  private var sections: [Biquad]
+  private var biquads: [Biquad]
 
-  public init(cutoffHz: Double, numSections: Int, sampleHz: Double) {
-    sections = butterworthSections(.highPass, cutoffHz: cutoffHz, numSections: numSections, sampleHz: sampleHz)
+  public init(cutoffHz: Double, sections: Int, sampleHz: Double) {
+    biquads = butterworthSections(.highPass, cutoffHz: cutoffHz, sections: sections, sampleHz: sampleHz)
   }
 
   public func receive(_ input: Double) -> Double {
     var y = input
-    for i in sections.indices { y = sections[i].receive(y) }
+    for i in biquads.indices { y = biquads[i].receive(y) }
     return y
   }
 }
 
-/// A Butterworth band-pass filter: a low-pass at `topHz` followed by a high-pass at
-/// `bottomHz`, each of order `2 * numSections`. Suited to bands that are wide relative to
+/// A Butterworth band-pass filter: a low-pass at `highHz` followed by a high-pass at
+/// `lowHz`, each of order `2 * sections`. Suited to bands that are wide relative to
 /// their centre (such as 0.5–4 Hz for a pulse), where the two edges barely interact.
 ///
-/// Each edge degrades like the filter behind it: `bottomHz <= 0` leaves only the low-pass, and
-/// `topHz` at or above the Nyquist frequency leaves only the high-pass.
+/// Each edge degrades like the filter behind it: `lowHz <= 0` leaves only the low-pass, and
+/// `highHz` at or above the Nyquist frequency leaves only the high-pass.
 public final class ButterworthBandPass: Filter {
   public let lowPass: ButterworthLowPass
   public let highPass: ButterworthHighPass
 
-  public init(bottomHz: Double, topHz: Double, numSections: Int, sampleHz: Double) {
-    lowPass = ButterworthLowPass(cutoffHz: topHz, numSections: numSections, sampleHz: sampleHz)
-    highPass = ButterworthHighPass(cutoffHz: bottomHz, numSections: numSections, sampleHz: sampleHz)
+  public init(lowHz: Double, highHz: Double, sections: Int, sampleHz: Double) {
+    lowPass = ButterworthLowPass(cutoffHz: highHz, sections: sections, sampleHz: sampleHz)
+    highPass = ButterworthHighPass(cutoffHz: lowHz, sections: sections, sampleHz: sampleHz)
   }
 
   public func receive(_ input: Double) -> Double {

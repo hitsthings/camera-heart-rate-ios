@@ -29,11 +29,11 @@ final class ColorStatReducerTests: XCTestCase {
     for layout in [PixelLayout.bgra8, .rgba8, .argb8] {
       let image = makeImage(width: 40, height: 30, layout: layout) { _, _ in (204, 51, 102) }
       let stat = try XCTUnwrap(ColorStatReducer().colorStat(of: image), "\(layout)")
-      XCTAssertEqual(stat.rgb.red, 0.8, accuracy: 1e-9, "\(layout)")
-      XCTAssertEqual(stat.rgb.green, 0.2, accuracy: 1e-9, "\(layout)")
-      XCTAssertEqual(stat.rgb.blue, 0.4, accuracy: 1e-9, "\(layout)")
-      XCTAssertEqual([stat.minR, stat.maxR, stat.minG, stat.maxG, stat.minB, stat.maxB], [204, 204, 51, 51, 102, 102], "\(layout)")
-      XCTAssertEqual([stat.minV, stat.maxV], [119, 119], "\(layout): V is (r+g+b)/3")
+      XCTAssertEqual(stat.mean.red, 0.8, accuracy: 1e-9, "\(layout)")
+      XCTAssertEqual(stat.mean.green, 0.2, accuracy: 1e-9, "\(layout)")
+      XCTAssertEqual(stat.mean.blue, 0.4, accuracy: 1e-9, "\(layout)")
+      XCTAssertEqual([stat.red, stat.green, stat.blue], [204...204, 51...51, 102...102], "\(layout)")
+      XCTAssertEqual(stat.brightness, 119...119, "\(layout): brightness is (r+g+b)/3")
     }
   }
 
@@ -41,14 +41,14 @@ final class ColorStatReducerTests: XCTestCase {
     // first row black, the rest red: the mean must be dominated by red
     let image = makeImage(width: 64, height: 32) { _, y in y == 0 ? (0, 0, 0) : (255, 0, 0) }
     let stat = try XCTUnwrap(ColorStatReducer().colorStat(of: image))
-    XCTAssertEqual(stat.rgb.red, 31.0 / 32.0, accuracy: 1e-9)
-    XCTAssertEqual([stat.minR, stat.maxR], [0, 255])
+    XCTAssertEqual(stat.mean.red, 31.0 / 32.0, accuracy: 1e-9)
+    XCTAssertEqual(stat.red, 0...255)
   }
 
   func testRowPaddingIsSkipped() throws {
     let image = makeImage(width: 10, height: 10, padding: 24) { _, _ in (100, 100, 100) }
     let stat = try XCTUnwrap(ColorStatReducer().colorStat(of: image))
-    XCTAssertEqual([stat.minR, stat.maxR, stat.minB, stat.maxB], [100, 100, 100, 100], "padding bytes (0xEE) were read as pixels")
+    XCTAssertEqual([stat.red, stat.blue], [100...100, 100...100], "padding bytes (0xEE) were read as pixels")
   }
 
   func testRegionOnlyReadsPixelsInsideIt() throws {
@@ -56,10 +56,10 @@ final class ColorStatReducerTests: XCTestCase {
     let image = makeImage(width: 100, height: 50) { x, _ in x < 50 ? (0, 0, 0) : (255, 0, 0) }
     let right = SamplingRegion(x: 0.5, y: 0, width: 0.5, height: 1)
     let stat = try XCTUnwrap(ColorStatReducer(region: right).colorStat(of: image))
-    XCTAssertEqual([stat.minR, stat.maxR], [255, 255])
+    XCTAssertEqual(stat.red, 255...255)
 
     let centre = try XCTUnwrap(ColorStatReducer(region: .center(fraction: 0.2)).colorStat(of: image))
-    XCTAssertEqual(centre.rgb.red, 0.5, accuracy: 1e-9, "the central fifth straddles the edge evenly")
+    XCTAssertEqual(centre.mean.red, 0.5, accuracy: 1e-9, "the central fifth straddles the edge evenly")
   }
 
   func testSamplingIsCappedButSpreadAcrossTheRegion() throws {
@@ -67,7 +67,7 @@ final class ColorStatReducerTests: XCTestCase {
     let image = makeImage(width: 1920, height: 1080) { x, y in (UInt8((x + y) % 256), 0, 0) }
     let sparse = try XCTUnwrap(ColorStatReducer(maxSamplesAcross: 192, maxSamplesDown: 120).colorStat(of: image))
     let dense = try XCTUnwrap(ColorStatReducer(maxSamplesAcross: 1920, maxSamplesDown: 1080).colorStat(of: image))
-    XCTAssertEqual(sparse.rgb.red, dense.rgb.red, accuracy: 0.01)
+    XCTAssertEqual(sparse.mean.red, dense.mean.red, accuracy: 0.01)
     XCTAssertEqual(ColorStatReducer(maxSamplesAcross: 192, maxSamplesDown: 120).sampleCount(width: 1920, height: 1080), 192 * 120)
     XCTAssertEqual(ColorStatReducer(maxSamplesAcross: 192, maxSamplesDown: 120).sampleCount(width: 1000, height: 100), 167 * 100,
                    "steps round up, so a 1000-wide frame is read every 6th pixel (167 samples), never more than asked")

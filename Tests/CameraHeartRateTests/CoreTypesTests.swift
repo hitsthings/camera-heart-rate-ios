@@ -130,12 +130,12 @@ final class CoreTypesTests: XCTestCase {
 
   // MARK: suggestions and ranges
 
-  func testDetectorSuggestionsRoundTripTheirNames() {
-    for suggestion in [DetectorSuggestion.none, .coverWholeCamera, .pressLighter, .pressHarder] {
-      XCTAssertEqual(DetectorSuggestion(rawValue: suggestion.rawValue), suggestion)
+  func testPlacementSuggestionsRoundTripTheirNames() {
+    for suggestion in [PlacementSuggestion.none, .coverWholeLens, .pressLighter, .pressHarder] {
+      XCTAssertEqual(PlacementSuggestion(rawValue: suggestion.rawValue), suggestion)
       XCTAssertEqual(suggestion.debugDescription, suggestion.rawValue)
     }
-    XCTAssertNil(DetectorSuggestion(rawValue: "pressSideways"))
+    XCTAssertNil(PlacementSuggestion(rawValue: "pressSideways"))
   }
 
   func testDroppedFrameRangesDescribeThemselves() {

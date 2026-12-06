@@ -29,8 +29,8 @@ final class PublicAPITests: XCTestCase {
       let red = 0.6 + 0.2 * abs(0.5 - phase)
       return FrameInfo(
         colorStat: ColorStat(
-          rgb: RGBA(red: red, green: 0.05, blue: 0.05, alpha: 1),
-          minR: 180, maxR: 230, minG: 0, maxG: 20, minB: 0, maxB: 20, minV: 60, maxV: 90
+          mean: RGBA(red: red, green: 0.05, blue: 0.05, alpha: 1),
+          red: 180...230, green: 0...20, blue: 0...20, brightness: 60...90
         ),
         timeMs: ms
       )
@@ -55,11 +55,11 @@ final class PublicAPITests: XCTestCase {
     // the display and the quality feedback.
     let camera = PassthroughSubject<FrameInfo, Error>()
     let signal = camera
-      .map { Frame(timeMs: $0.timeMs, value: $0.colorStat.rgb.red, isInterpolated: false) }
+      .map { Frame(timeMs: $0.timeMs, value: $0.colorStat.mean.red, isInterpolated: false) }
       .interpolating(adding: added, interpolator: makeInterpolator())
       .markPeaksAndTransform(
         minimumPeriod: minFrames, maximumPeriod: maxFrames,
-        strategy: getBestStrategy(samplingHz: effectiveFPS)
+        strategy: PeakDetectionStrategy.best(samplingHz: effectiveFPS)
       )
       .share()
       .eraseToAnyPublisher()
@@ -85,7 +85,7 @@ final class PublicAPITests: XCTestCase {
 
   func testSummaryFromPublicAPI() throws {
     let points = syntheticFrames(seconds: 20).map {
-      Frame(timeMs: $0.timeMs, value: $0.colorStat.rgb.red, isInterpolated: false)
+      Frame(timeMs: $0.timeMs, value: $0.colorStat.mean.red, isInterpolated: false)
     }
     let interpolator = makeInterpolator()
     points.forEach(interpolator.send)
@@ -98,7 +98,7 @@ final class PublicAPITests: XCTestCase {
 
     let summary = summarize(
       points, dropped: droppedRanges, marks: [TimeMark(label: "mid", timeMs: 10_000)],
-      FPS: fps, interpolator: interpolator, adding: 7, includeRawData: false
+      framesPerSecond: fps, interpolator: interpolator, adding: 7, includeRawData: false
     )
     XCTAssertEqual(summary.segments.count, 2, "one segment either side of the time mark")
     XCTAssertEqual(summary.segments[0].stats.bpm, 60, accuracy: 3, "synthetic signal is 1 beat per second")
@@ -117,7 +117,7 @@ final class PublicAPITests: XCTestCase {
       return Frame(timeMs: t * 1000, value: pulse + drift + flicker, isInterpolated: false)
     }
     let strategy = PeakDetectionStrategy(
-      smoothing: .bandpass(samplingHz: fps, minimumHz: 0.5, maximumHz: 4, order: 2),
+      smoothing: .bandpass(samplingHz: fps, lowHz: 0.5, highHz: 4, sections: 2),
       detecting: .difference(threshold: 0)
     )
     let minFrames = Int(fps * (minimumHeartBeatDurationMs / 1000))

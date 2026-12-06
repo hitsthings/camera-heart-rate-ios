@@ -99,8 +99,8 @@ public struct ColorStatReducer {
       guard count > 0 else { return nil }
       let scale = 255 * Double(count)
       return ColorStat(
-        rgb: RGBA(red: Double(sumR) / scale, green: Double(sumG) / scale, blue: Double(sumB) / scale, alpha: 1),
-        minR: minR, maxR: maxR, minG: minG, maxG: maxG, minB: minB, maxB: maxB, minV: minV, maxV: maxV
+        mean: RGBA(red: Double(sumR) / scale, green: Double(sumG) / scale, blue: Double(sumB) / scale, alpha: 1),
+        red: minR...maxR, green: minG...maxG, blue: minB...maxB, brightness: minV...maxV
       )
     }
   }

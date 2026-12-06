@@ -34,7 +34,7 @@ public struct Beat: Equatable {
 public struct QualityReading: Equatable {
   /// 0 (unusable) to 1 (clean).
   public let quality: Double
-  public let suggestion: DetectorSuggestion
+  public let suggestion: PlacementSuggestion
 }
 
 public enum HeartRateSessionError: Error, Equatable {
@@ -195,7 +195,7 @@ public final class HeartRateSession {
     let channels = options.channels
     let samples = frameSubject
       .map { frame -> Sample in
-        let rgb = frame.colorStat.rgb
+        let rgb = frame.colorStat.mean
         let sum = channels.reduce(0.0) { sum, channel in
           switch channel {
           case .red: return sum + rgb.red
@@ -213,7 +213,7 @@ public final class HeartRateSession {
       .interpolating(adding: options.realTimeInterpolation, interpolator: Sample.interpolator())
       .markPeaksAndTransform(minimumPeriod: Int(realTimeFPS * minimumHeartBeatDurationMs / 1000),
                              maximumPeriod: Int(realTimeFPS * maximumHeartBeatDurationMs / 1000),
-                             strategy: getBestStrategy(samplingHz: realTimeFPS))
+                             strategy: .best(samplingHz: realTimeFPS))
       .share()
       .eraseToAnyPublisher()
 
@@ -244,7 +244,7 @@ public final class HeartRateSession {
     samples.collect()
       .combineLatest(asRanges(droppedSubject, fps: fps).collect())
       .map { points, dropped in
-        summarize(points, dropped: dropped, marks: marks.items, FPS: fps,
+        summarize(points, dropped: dropped, marks: marks.items, framesPerSecond: fps,
                   interpolator: Sample.interpolator(), adding: options.summaryInterpolation,
                   includeRawData: options.includeRawData)
       }

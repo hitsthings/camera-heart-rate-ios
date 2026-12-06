@@ -8,6 +8,18 @@ contain breaking API changes.
 ## [Unreleased]
 
 ### Changed
+- Names say what things are:
+  - `ColorStat` holds the frame's `mean` colour (was `rgb`) and the `red`, `green`, `blue` and
+    `brightness` pixel ranges as `ClosedRange<UInt8>` (were `minR`/`maxR` … `minV`/`maxV`), so an
+    inverted range can no longer be constructed.
+  - `DetectorSuggestion` is `PlacementSuggestion`, a plain `String` enum, and `coverWholeCamera` is
+    `coverWholeLens`.
+  - The Butterworth filters take `sections:` (was `numSections:`), and the band-pass `lowHz:` and
+    `highHz:` (were `bottomHz:` and `topHz:`); `PeakDetectionSmoothing.bandpass` takes the same
+    `lowHz:`, `highHz:` and `sections:` (were `minimumHz:`, `maximumHz:` and `order:`, which was the
+    section count, not the filter order).
+  - `getBestStrategy(samplingHz:)` is `PeakDetectionStrategy.best(samplingHz:)`, and `summarize` takes
+    `framesPerSecond:` and `strategy:` (were `FPS:` and `getStrategy:`).
 - The public API is limited to what an app uses: the session, frame sources, filters, peak detection,
   interpolation, real-time quality and the summary. Internal plumbing is no longer public: the
   windowing and batching publishers (`windowing*`, `fullWindows`, `delayBy`, `WindowingArray`,

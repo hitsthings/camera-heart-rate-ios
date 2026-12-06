@@ -19,7 +19,7 @@ It was extracted from the In8 iOS app, where it runs on-device.
 | Filtering | `ButterworthBandPass` / `ButterworthLowPass` / `ButterworthHighPass`, `LeadingDCRemoval`; wavelet band limiting (Symlet-4) through `PeakDetectionSmoothing.wavelet` |
 | Interpolation | `CubicSplineInterpolator` (natural, incremental), `SampleInterpolator`, `Publisher.interpolating(adding:interpolator:)` |
 | Peak detection | `markPeaks` / `markPeaksAndTransform` / `filterPeaks` with a `PeakDetectionStrategy` (sliding-max difference or robust z-score) |
-| Real time | `realTimeQuality` — rolling quality score plus a `DetectorSuggestion` (`pressHarder`, `pressLighter`, `coverWholeCamera`) |
+| Real time | `realTimeQuality` — rolling quality score plus a `PlacementSuggestion` (`pressHarder`, `pressLighter`, `coverWholeLens`) |
 | Session summary | `summarize` → `SessionSummary` — per-segment mean RR, BPM, RMSSD, quality and percentiles, split by `TimeMark`s |
 | Streaming helpers | `SlidingStats`, `SlidingMax`, `windowing`, `collect(until:)`, `collectBlocking` |
 
@@ -117,7 +117,7 @@ let interpolator = SampleInterpolator(
 
 let summary = summarize(
   frames, dropped: [], marks: [],
-  FPS: fps, interpolator: interpolator, adding: 7, includeRawData: false
+  framesPerSecond: fps, interpolator: interpolator, adding: 7, includeRawData: false
 )
 // summary.segments[0].stats → bpm, rmssdMs, quality, …
 // JSONEncoder().encode(summary) or summary.jsonObject() → the same JSON the app has always stored

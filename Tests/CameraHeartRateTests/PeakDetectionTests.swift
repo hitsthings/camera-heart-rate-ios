@@ -18,7 +18,7 @@ final class PeakDetectionTests: XCTestCase {
   private var smoothings: [(String, PeakDetectionSmoothing)] {
     [("none", .none),
      ("movingAverage", .movingAverage(window: 5)),
-     ("bandpass", .bandpass(samplingHz: fps, minimumHz: 0.5, maximumHz: 4, order: 2)),
+     ("bandpass", .bandpass(samplingHz: fps, lowHz: 0.5, highHz: 4, sections: 2)),
      ("wavelet", .wavelet)]
   }
 
