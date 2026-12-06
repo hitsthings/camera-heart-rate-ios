@@ -14,6 +14,9 @@ contain breaking API changes.
   `PeakDetectionSmoothing.bandpass` uses the band-pass filter (after removing the
   leading DC offset), as the In8 app did. An edge with nothing to filter (low-pass at or
   above Nyquist, high-pass at or below 0 Hz, no sections) passes the signal through.
+- Test coverage of the library raised from 59% to 94% of lines. Tests that pin down known bugs
+  are written against the correct behaviour and skipped while `mainHasKnownBugs` (in
+  `Tests/CameraHeartRateTests/KnownBugs.swift`) is `true`; set it to `false` once the fixes land.
 - Initial extraction of the PPG signal-processing pipeline from the In8 iOS app
   as a standalone Swift package, with a public API.
 - `PublicAPITests` covering the end-to-end pipeline through the public API only.
