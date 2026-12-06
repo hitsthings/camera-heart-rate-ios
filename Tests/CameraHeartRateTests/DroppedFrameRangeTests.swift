@@ -32,4 +32,23 @@ final class DroppedFrameRangeTests: XCTestCase {
     XCTAssertEqual(first.count, 1)
     XCTAssertEqual(first.duration, 1.0 / 60, accuracy: 1e-9)
   }
+
+  func testTheLastRangeIsReported() throws {
+    try skipKnownBug("collect(until:) drops the final batch, so the last dropped-frame range is lost")
+    let single = try ranges(droppedAtMs: [5000, 5033.3], fps: 30)
+    XCTAssertEqual(single.map(\.count), [2], "a session with one burst of drops")
+
+    let two = try ranges(droppedAtMs: [5000, 5033.3, 8000], fps: 30)
+    XCTAssertEqual(two.map(\.count), [2, 1])
+    XCTAssertEqual(two[1].start, 8.0, accuracy: 1e-9)
+  }
+
+  func testRangesCanBeSubscribedTwice() throws {
+    try skipKnownBug("asRanges keeps its batching state across subscriptions")
+    let frames = [5000, 5033.3, 8000].map(DroppedFrameInfo.init(ms:)).publisher.setFailureType(to: Never.self)
+    let publisher = asRanges(frames, fps: 30)
+    let first = try XCTUnwrap(publisher.collectBlocking(timeout: .now() + 2)?.0)
+    let second = try XCTUnwrap(publisher.collectBlocking(timeout: .now() + 2)?.0)
+    XCTAssertEqual(first.map(\.start), second.map(\.start))
+  }
 }

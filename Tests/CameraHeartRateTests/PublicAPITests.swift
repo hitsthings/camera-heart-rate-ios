@@ -51,28 +51,36 @@ final class PublicAPITests: XCTestCase {
     let minFrames = Int(effectiveFPS * (minimumHeartBeatDurationMs / 1000))
     let maxFrames = Int(effectiveFPS * (maximumHeartBeatDurationMs / 1000))
 
-    let framePublisher = frames.publisher.setFailureType(to: Error.self).eraseToAnyPublisher()
-    let signal = framePublisher
+    // Live wiring: camera frames arrive on a subject; the peak-marked signal is shared between
+    // the display and the quality feedback.
+    let camera = PassthroughSubject<FrameInfo, Error>()
+    let signal = camera
       .map { Frame(x: $0.ms, y: $0.colorStat.rgb.red, isInterpolated: false) }
       .interpolating(adding: added, interpolator: makeInterpolator())
       .markPeaksAndTransform(
         minimumPeriod: minFrames, maximumPeriod: maxFrames,
         strategy: getBestStrategy(samplingHz: effectiveFPS)
       )
+      .share()
       .eraseToAnyPublisher()
-
-    guard let (output, _) = signal.collectBlocking(timeout: .now() + 5), let points = output else {
-      return XCTFail("pipeline timed out")
-    }
-    XCTAssertFalse(points.isEmpty)
-    XCTAssertTrue(points.contains { $0.isPeak }, "expected at least one detected peak")
-
-    // realTimeQuality must at least be constructible from public types.
     let quality = realTimeQuality(
       signal: signal, signalFPS: effectiveFPS,
-      frameInfo: framePublisher, frameInfoFPS: fps
+      frameInfo: camera.eraseToAnyPublisher(), frameInfoFPS: fps
     )
-    _ = quality.map { (suggestion: DetectorSuggestion, value: Double) in (suggestion.rawValue, value) }
+
+    var points = [SourcedPoint2D<Frame>]()
+    var readings = [(suggestion: String, quality: Double)]()
+    let display = signal.sink(receiveCompletion: { _ in }, receiveValue: { points.append($0) })
+    let feedback = quality.sink(receiveCompletion: { _ in }, receiveValue: { readings.append(($0.0.rawValue, $0.1)) })
+    frames.forEach(camera.send)
+    camera.send(completion: .finished)
+    display.cancel()
+    feedback.cancel()
+
+    XCTAssertFalse(points.isEmpty)
+    XCTAssertTrue(points.contains { $0.isPeak }, "expected at least one detected peak")
+    try skipKnownBug("realTimeQuality throttles onto the main queue, so feedback sent from it never arrives")
+    XCTAssertFalse(readings.isEmpty, "expected quality feedback")
   }
 
   func testSummaryFromPublicAPI() throws {
@@ -98,6 +106,38 @@ final class PublicAPITests: XCTestCase {
     let stats = try XCTUnwrap(segments[0]["stats"] as? NSDictionary)
     let bpm = try XCTUnwrap(stats["bpm"] as? Double)
     XCTAssertEqual(bpm, 60, accuracy: 3, "synthetic signal is 1 beat per second")
+  }
+
+  func testBandpassSmoothingFindsPulseUnderDriftAndNoise() throws {
+    try skipKnownBug("PeakDetectionSmoothing.bandpass is not implemented (fatalError)")
+    // 72 bpm pulse riding on a large, slow baseline drift plus high-frequency flicker,
+    // which the band-pass must remove for the peaks to be found.
+    let pulseHz = 1.2
+    let frames = (0..<Int(30 * fps)).map { i -> Frame in
+      let t = Double(i) / fps
+      let pulse = sin(2 * .pi * pulseHz * t)
+      let drift = 3 * sin(2 * .pi * 0.05 * t) + 0.5 * t
+      let flicker = 0.3 * sin(2 * .pi * 12 * t)
+      return Frame(x: t * 1000, y: pulse + drift + flicker, isInterpolated: false)
+    }
+    let strategy = PeakDetectionStrategy(
+      smoothing: .bandpass(samplingHz: fps, minimumHz: 0.5, maximumHz: 4, order: 2),
+      detecting: .difference(threshold: 0)
+    )
+    let minFrames = Int(fps * (minimumHeartBeatDurationMs / 1000))
+    let maxFrames = Int(fps * (maximumHeartBeatDurationMs / 1000))
+
+    let marked = frames.markPeaks(minimumPeriod: minFrames, maximumPeriod: maxFrames, strategy: strategy)
+    XCTAssertEqual(marked.count, frames.count, "smoothing must not drop or add points")
+
+    // skip the first 5 s while the filter settles
+    let peakMs = marked.filter { $0.isPeak && $0.x >= 5000 }.map(\.x)
+    let intervals = zip(peakMs.dropFirst(), peakMs).map { $0 - $1 }
+    XCTAssertGreaterThanOrEqual(intervals.count, 25, "expected a peak on nearly every beat")
+    let expectedMs = 1000 / pulseHz
+    for interval in intervals {
+      XCTAssertEqual(interval, expectedMs, accuracy: 1000 / fps + 1, "beat-to-beat interval")
+    }
   }
 
 }

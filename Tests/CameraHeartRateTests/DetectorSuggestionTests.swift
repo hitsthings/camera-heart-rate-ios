@@ -60,4 +60,12 @@ final class DetectorSuggestionTests: XCTestCase {
                  rRange: 70...80, gRange: 10...15, bRange: 10...15, vRange: 30...35)
     XCTAssertEqual(detectorSuggestion(for: s), .coverWholeCamera)
   }
+
+  func testInvertedRangesDoNotCrash() throws {
+    try skipKnownBug("colour ranges are UInt8, so an inverted (min > max) range traps")
+    // e.g. statistics over an empty region: min 255, max 0
+    let s = ColorStat(rgb: RGBA(red: 0, green: 0, blue: 0, alpha: 1),
+                      minR: 255, maxR: 0, minG: 255, maxG: 0, minB: 255, maxB: 0, minV: 255, maxV: 0)
+    XCTAssertEqual(detectorSuggestion(for: s), .coverWholeCamera)
+  }
 }
