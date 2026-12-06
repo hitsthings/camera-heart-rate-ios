@@ -53,8 +53,8 @@ public enum HeartRateSessionError: Error, Equatable {
 ///   which have no look-ahead to interpolate with (the summary uses every frame).
 /// - `beats`: each beat as it is found, with the instantaneous rate.
 /// - `quality`: a rolling quality score and finger-placement suggestion, every couple of seconds.
-/// - `summary`: once the session ends, the full analysis from `summarize` (per-segment BPM, RMSSD,
-///   quality, split at `mark`s). Late subscribers still receive it.
+/// - `summary`: once the session ends, the full analysis from `summarize` as a `SessionSummary`
+///   (per-segment BPM, RMSSD, quality, split at `mark`s). Late subscribers still receive it.
 public final class HeartRateSession {
   public struct Options {
     /// The channels averaged into the signal. Red carries the strongest pulse through a fingertip.
@@ -82,7 +82,7 @@ public final class HeartRateSession {
   public var signal: AnyPublisher<SignalPoint, Error> { signalSubject.eraseToAnyPublisher() }
   public var beats: AnyPublisher<Beat, Error> { beatSubject.eraseToAnyPublisher() }
   public var quality: AnyPublisher<QualityReading, Error> { qualitySubject.eraseToAnyPublisher() }
-  public var summary: AnyPublisher<NSDictionary, Error> {
+  public var summary: AnyPublisher<SessionSummary, Error> {
     summarySubject.compactMap { $0 }.first().eraseToAnyPublisher()
   }
 
@@ -90,7 +90,7 @@ public final class HeartRateSession {
   private let signalSubject = PassthroughSubject<SignalPoint, Error>()
   private let beatSubject = PassthroughSubject<Beat, Error>()
   private let qualitySubject = PassthroughSubject<QualityReading, Error>()
-  private let summarySubject = CurrentValueSubject<NSDictionary?, Error>(nil)
+  private let summarySubject = CurrentValueSubject<SessionSummary?, Error>(nil)
 
   private let queue = DispatchQueue(label: "CameraHeartRate.HeartRateSession")
   private let lock = NSLock()

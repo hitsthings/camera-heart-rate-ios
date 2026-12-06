@@ -8,6 +8,14 @@ contain breaking API changes.
 ## [Unreleased]
 
 ### Changed
+- The session summary is a typed `SessionSummary` (`segments` of `Segment` with `startMark`,
+  `endMark`, `durationMs` and `Stats`; `rawData`; `droppedRanges`) instead of an `NSDictionary`.
+  `summarize` returns it and `HeartRateSession.summary` publishes it. It is `Codable` and encodes
+  to the same JSON as before; `jsonObject()` gives that JSON as Foundation objects. `Stats` names
+  its fields with their units: `intervalCount`, `meanIntervalMs`, `medianIntervalMs`,
+  `p10IntervalMs`, `p90IntervalMs`, `quality`, `rmssdMs`, `bpm`.
+- `TimeMark` and `DroppedFrameRange` are `Codable` and `Equatable` (their `toDict()` is gone), and
+  `DroppedFrameRange` is a struct rather than an `NSObject` subclass.
 - Signal samples are named for what they hold: `Point2D` is now `SignalSample` with `timeMs` and
   `value` (was `x` and `y`, plus the `ms` and `signal` aliases, which are gone).
   `SourcedPoint2D` is now `DerivedSample`, whose `map(x:y:)` is `with(timeMs:value:)`;

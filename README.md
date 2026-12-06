@@ -66,7 +66,7 @@ session.quality.receive(on: DispatchQueue.main)
   .sink(receiveCompletion: { _ in }, receiveValue: { print($0.suggestion, $0.quality) })
   .store(in: &subscriptions)
 session.summary
-  .sink(receiveCompletion: { _ in }, receiveValue: { summary in print(summary) })
+  .sink(receiveCompletion: { _ in }, receiveValue: { summary in print(summary.segments.map(\.stats.bpm)) })
   .store(in: &subscriptions)
 
 try session.start()        // asks for camera permission, warms up, then reads
@@ -120,7 +120,8 @@ let summary = summarize(
   frames, dropped: [], marks: [],
   FPS: fps, interpolator: interpolator, adding: 7, includeRawData: false
 )
-// summary["segments"][0]["stats"] → ["bpm": …, "rmssd": …, "quality": …, …]
+// summary.segments[0].stats → bpm, rmssdMs, quality, …
+// JSONEncoder().encode(summary) or summary.jsonObject() → the same JSON the app has always stored
 ```
 
 See [`Tests/CameraHeartRateTests/PublicAPITests.swift`](Tests/CameraHeartRateTests/PublicAPITests.swift)

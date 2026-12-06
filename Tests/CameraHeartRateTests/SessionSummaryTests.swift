@@ -68,24 +68,23 @@ class SessionSummaryTests: XCTestCase {
     let summary = summarize(signal.points, dropped: [], marks: [],
                             FPS: 30, interpolator: interpolator, adding: 7,
                             includeRawData: false, getStrategy: getStrategy)
-    let segments = summary["segments"] as! [NSDictionary]
-    XCTAssertEqual(segments.count, 1)
+    XCTAssertEqual(summary.segments.count, 1)
     
-    let segment = segments[0]
+    let segment = summary.segments[0]
     NSLog("\(segment)")
-    XCTAssertTrue(segment["start"] is NSNull, "start should be NSNull")
-    XCTAssertTrue(segment["end"] is NSNull, "end should be NSNull")
-    XCTAssertEqual(segment["lengthMs"] as! Double, signal.points.last!.timeMs - signal.points.first!.timeMs)
+    XCTAssertNil(segment.startMark)
+    XCTAssertNil(segment.endMark)
+    XCTAssertEqual(segment.durationMs, signal.points.last!.timeMs - signal.points.first!.timeMs)
     
-    let stats = segment["stats"] as! NSDictionary
-    XCTAssertEqual(stats["count"] as! Int, expected.count ?? (signal.intervals.count - 2))
-    assertNear(stats["mean"] as! Double, expected.mean, epsilon: expected.meanEpsilon)
-    assertNear(stats["dirtyMedian"] as! Double, expected.dirtyMedian, epsilon: expected.dirtyMedianEpsilon)
-    assertNear(stats["dirtyP10"] as! Double, expected.dirtyP10, epsilon:  expected.dirtyP10Epsilon)
-    assertNear(stats["dirtyP90"] as! Double, expected.dirtyP90, epsilon: expected.dirtyP90Epsilon)
-    XCTAssertEqual(stats["quality"] as! Double, expected.quality)
-    assertNear(stats["rmssd"] as! Double, expected.rmssd, epsilon: expected.rmssdEpsilon ?? max(expected.rmssd / 20, 4))
-    assertNear(stats["bpm"] as! Double, expected.bpm, epsilon: expected.bpmEpsilon)
+    let stats = segment.stats
+    XCTAssertEqual(stats.intervalCount, expected.count ?? (signal.intervals.count - 2))
+    assertNear(stats.meanIntervalMs, expected.mean, epsilon: expected.meanEpsilon)
+    assertNear(stats.medianIntervalMs, expected.dirtyMedian, epsilon: expected.dirtyMedianEpsilon)
+    assertNear(stats.p10IntervalMs, expected.dirtyP10, epsilon:  expected.dirtyP10Epsilon)
+    assertNear(stats.p90IntervalMs, expected.dirtyP90, epsilon: expected.dirtyP90Epsilon)
+    XCTAssertEqual(stats.quality, expected.quality)
+    assertNear(stats.rmssdMs, expected.rmssd, epsilon: expected.rmssdEpsilon ?? max(expected.rmssd / 20, 4))
+    assertNear(stats.bpm, expected.bpm, epsilon: expected.bpmEpsilon)
   }
   
   func testLowRmssd() throws {
@@ -243,7 +242,7 @@ class SessionSummaryTests: XCTestCase {
   // MARK: summary edge cases
 
   private func summarizeDefault(_ points: [TestPoint],
-                                interpolator: SampleInterpolator<TestPoint, CubicSplineInterpolator>? = nil) -> NSDictionary {
+                                interpolator: SampleInterpolator<TestPoint, CubicSplineInterpolator>? = nil) -> SessionSummary {
     let interpolator = interpolator ?? {
       let i = freshInterpolator()
       points.forEach(i.send)
@@ -258,9 +257,10 @@ class SessionSummaryTests: XCTestCase {
     let points = pulseTrain(peaksMs: [1000, 1990, 4960, 5950], fps: 30, durationMs: 7500)
     let summary = summarizeDefault(points)
     let stats = try XCTUnwrap(firstSegmentStats(summary))
-    XCTAssertEqual(stats["bpm"] as? Double, 0)
-    XCTAssertEqual(stats["mean"] as? Double, 0)
-    XCTAssertTrue(JSONSerialization.isValidJSONObject(summary), "summary must be JSON-serializable: \(stats)")
+    XCTAssertEqual(stats.bpm, 0)
+    XCTAssertEqual(stats.meanIntervalMs, 0)
+    XCTAssertNoThrow(try JSONEncoder().encode(summary), "summary must be JSON-serializable: \(stats)")
+    XCTAssertTrue(JSONSerialization.isValidJSONObject(summary.jsonObject()), "summary must be JSON-serializable: \(stats)")
   }
 
   func testSummarizeWorksWithAFreshInterpolator() throws {
@@ -268,21 +268,20 @@ class SessionSummaryTests: XCTestCase {
     // A pulse riding on a large offset: interpolated points must follow the signal, not default to 0.
     let points = pulseTrain(peaksMs: regularPeaks(intervalMs: 1000, durationMs: 20_000), fps: 30, durationMs: 20_000, offset: 10)
     let summary = summarize(points, dropped: [], marks: [], FPS: 30, interpolator: freshInterpolator(), adding: 7, includeRawData: true)
-    let raw = try XCTUnwrap(summary["rawData"] as? [NSDictionary])
+    let raw = summary.rawData
     XCTAssertFalse(raw.isEmpty)
     for sample in raw {
-      let y = sample["signal"] as! Double
-      XCTAssertTrue((9.5...11.5).contains(y), "interpolated sample \(y) at \(sample["ms"]!) does not follow the signal")
+      XCTAssertTrue((9.5...11.5).contains(sample.value), "interpolated sample \(sample.value) at \(sample.timeMs) does not follow the signal")
     }
     let stats = try XCTUnwrap(firstSegmentStats(summary))
-    XCTAssertEqual(stats["bpm"] as! Double, 60, accuracy: 2)
+    XCTAssertEqual(stats.bpm, 60, accuracy: 2)
   }
 
   func testFlatSignalReportsNoHeartRate() throws {
     try skipKnownBug("the difference detector finds peaks on a flat (saturated) signal")
     let flat = (0..<300).map { TestPoint(timeMs: Double($0) * 1000 / 30, value: 1, isPeak: false, isInterpolated: false, expectedPeak: nil) }
     let stats = try XCTUnwrap(firstSegmentStats(summarizeDefault(flat)))
-    XCTAssertEqual(stats["bpm"] as? Double, 0, "a saturated camera must not look like a heartbeat: \(stats)")
+    XCTAssertEqual(stats.bpm, 0, "a saturated camera must not look like a heartbeat: \(stats)")
   }
 
   func testFastHeartRatesAreNotHalved() throws {
@@ -292,7 +291,7 @@ class SessionSummaryTests: XCTestCase {
       let points = pulseTrain(peaksMs: regularPeaks(intervalMs: interval, durationMs: 30_000), fps: 30, durationMs: 30_000,
                               amplitudes: [1, 0.95], riseMs: 40, decayMs: 60)
       let stats = try XCTUnwrap(firstSegmentStats(summarizeDefault(points)))
-      XCTAssertEqual(stats["bpm"] as! Double, bpm, accuracy: 3, "\(bpm) bpm")
+      XCTAssertEqual(stats.bpm, bpm, accuracy: 3, "\(bpm) bpm")
     }
   }
 }

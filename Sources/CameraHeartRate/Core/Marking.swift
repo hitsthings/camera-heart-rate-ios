@@ -3,7 +3,8 @@
 
 import Foundation
 
-public struct TimeMark {
+/// A labelled moment in a session, such as the start of an exercise. The summary is split at marks.
+public struct TimeMark: Codable, Equatable {
   public var label : String
   /// Milliseconds since the session's first frame.
   public var timeMs : Double
@@ -13,11 +14,10 @@ public struct TimeMark {
     self.timeMs = timeMs
   }
 
-  public func toDict() -> NSDictionary {
-    return [
-      "label": label,
-      "ms": timeMs
-    ] as NSDictionary
+  // JSON keeps the summary's original key for the time
+  private enum CodingKeys: String, CodingKey {
+    case label
+    case timeMs = "ms"
   }
 }
 

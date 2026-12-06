@@ -354,11 +354,11 @@ public func determineSegmentQuality(_ segment : SegmentIntervals, median: Double
   
 }
 
-@objc
-public class DroppedFrameRange : NSObject {
+/// A run of frames the source dropped, close enough together to report as one stretch.
+public struct DroppedFrameRange: Codable, Equatable {
   /// When the first dropped frame was due, in milliseconds since the session's first frame.
   public let startMs : Double
-  /// When the frame slot after the last dropped frame began, in milliseconds since the session's first frame.
+  /// When the last dropped frame's slot ended (one frame after it was due), in milliseconds since the session's first frame.
   public let endMs : Double
   public var durationMs : Double { get { endMs - startMs } }
   /// How many frames were dropped.
@@ -369,13 +369,23 @@ public class DroppedFrameRange : NSObject {
     self.count = count
   }
 
-  /// The summary's JSON form, which reports `start` and `end` in seconds.
-  public func toDict() -> NSDictionary {
-    return [
-      "start": startMs / 1000,
-      "end": endMs / 1000,
-      "count": count
-    ]
+  // The summary's JSON reports `start` and `end` in seconds, as it always has.
+  private enum CodingKeys: String, CodingKey {
+    case startSeconds = "start", endSeconds = "end", count
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(startMs: try container.decode(Double.self, forKey: .startSeconds) * 1000,
+              endMs: try container.decode(Double.self, forKey: .endSeconds) * 1000,
+              count: try container.decode(Int.self, forKey: .count))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(startMs / 1000, forKey: .startSeconds)
+    try container.encode(endMs / 1000, forKey: .endSeconds)
+    try container.encode(count, forKey: .count)
   }
 }
 
