@@ -8,6 +8,9 @@ contain breaking API changes.
 ## [Unreleased]
 
 ### Added
+- Test coverage of the library raised from 59% to 94% of lines. Tests that pin down known bugs
+  are written against the correct behaviour and skipped while `mainHasKnownBugs` (in
+  `Tests/CameraHeartRateTests/KnownBugs.swift`) is `true`; set it to `false` once the fixes land.
 - Initial extraction of the PPG signal-processing pipeline from the In8 iOS app
   as a standalone Swift package, with a public API.
 - `PublicAPITests` covering the end-to-end pipeline through the public API only.
