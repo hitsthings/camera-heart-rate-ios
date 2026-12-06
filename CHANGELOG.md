@@ -7,6 +7,11 @@ contain breaking API changes.
 
 ## [Unreleased]
 
+### Added
+- `Examples/SignalAnimation`: a command-line tool that renders a recording's raw signal, filtered
+  signal with detected beats, quality, heart rate and summary (BPM and HRV) as a GIF, video or PNG,
+  with a one-minute fingertip recording to run it on. The README shows its output.
+
 ### Changed
 - Stream functions are publisher operators, so pipelines read top to bottom:
   `signal.realTimeQuality(samplesPerSecond:frames:framesPerSecond:)` (was
