@@ -18,30 +18,18 @@ final class ButterworthBandPassTests: XCTestCase {
 
   /// Peak output amplitude for a unit-amplitude sine once the filter has settled.
   private func gain(atHz hz: Double, seconds: Double = 200) -> Double {
-    #if BUTTERWORTH_AVAILABLE
     let filter = ButterworthBandPass(bottomHz: bottomHz, topHz: topHz, numSections: numSections, sampleHz: sampleHz)
     let count = Int(seconds * sampleHz)
     let input = (0..<count).map { sin(2 * .pi * hz * Double($0) / sampleHz) }
     let output = filter.receive(input)
     // measure over the last quarter, well after start-up transients have decayed
     return output.suffix(count / 4).map(abs).max()!
-    #else
-    return .nan
-    #endif
-  }
-
-  override func setUpWithError() throws {
-    #if !BUTTERWORTH_AVAILABLE
-    throw XCTSkip("Butterworth band-pass filter is being reimplemented; enable these tests once it exists.")
-    #endif
   }
 
   func testRemovesConstantOffset() {
-    #if BUTTERWORTH_AVAILABLE
     let filter = ButterworthBandPass(bottomHz: bottomHz, topHz: topHz, numSections: numSections, sampleHz: sampleHz)
     let out = filter.receive([Double](repeating: 1, count: 300))
     XCTAssertEqual(out.last!, 0, accuracy: 1e-3, "a band-pass filter should remove a constant offset")
-    #endif
   }
 
   func testPassbandIsUnityGain() {
@@ -59,5 +47,23 @@ final class ButterworthBandPassTests: XCTestCase {
   func testStopbandIsAttenuated() {
     XCTAssertLessThan(gain(atHz: 0.1, seconds: 600), 0.01, "slow baseline drift (0.1 Hz) should be removed")
     XCTAssertLessThan(gain(atHz: 10), 0.05, "high-frequency noise (10 Hz) should be removed")
+  }
+
+  /// Settled peak gain of an arbitrary band-pass configuration.
+  private func gain(_ filter: ButterworthBandPass, hz: Double, sampleHz: Double) -> Double {
+    let count = Int(200 * sampleHz)
+    let output = filter.receive((0..<count).map { sin(2 * .pi * hz * Double($0) / sampleHz) })
+    return output.suffix(count / 4).map(abs).max()!
+  }
+
+  func testDegenerateConfigurationsDegradeInsteadOfCrashing() {
+    // top edge at or above Nyquist (e.g. a low-light frame-rate drop): low-pass is skipped
+    XCTAssertEqual(gain(ButterworthBandPass(bottomHz: 0.1, topHz: 10, numSections: 1, sampleHz: 20), hz: 1.2, sampleHz: 20), 1, accuracy: 0.05)
+    XCTAssertEqual(gain(ButterworthBandPass(bottomHz: 0.5, topHz: 4, numSections: 2, sampleHz: 7), hz: 1.2, sampleHz: 7), 1, accuracy: 0.05)
+    // bottom edge at 0: high-pass is skipped
+    XCTAssertEqual(gain(ButterworthBandPass(bottomHz: 0, topHz: 4, numSections: 2, sampleHz: 30), hz: 1.2, sampleHz: 30), 1, accuracy: 0.05)
+    // no sections: identity
+    let identity = ButterworthBandPass(bottomHz: 0.5, topHz: 4, numSections: 0, sampleHz: 30)
+    XCTAssertEqual(identity.receive([1, 2, 3]), [1, 2, 3])
   }
 }

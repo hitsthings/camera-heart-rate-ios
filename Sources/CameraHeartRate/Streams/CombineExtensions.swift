@@ -7,124 +7,94 @@ import Combine
 fileprivate let queue = DispatchQueue(label: "collectBlocking", attributes: .concurrent)
 
 extension Publisher {
+  /// Subscribes on a background queue and waits for the publisher to finish, returning everything it
+  /// emitted and how it completed, or nil on timeout (the subscription is then cancelled).
+  ///
+  /// Blocks the calling thread: do not call it on a queue the publisher delivers on (such as the
+  /// main queue for a publisher that uses `receive(on: DispatchQueue.main)`).
   public func collectBlocking(timeout: DispatchTime) -> ([Output]?, Subscribers.Completion<Failure>)? {
     let semaphore = DispatchSemaphore(value: 0)
+    let lock = NSLock()
     var output : [Output]?
     var completion : Subscribers.Completion<Failure>?
-    var cancel : AnyCancellable?
+    var upstreamSubscription : Subscription?
+    var timedOut = false
+    var cancellable : AnyCancellable?
     queue.async {
-      cancel = self.collect()
+      // Grab the upstream subscription before any values flow, so a timeout can cancel it even
+      // while a synchronous upstream is still emitting on this queue.
+      let c = self
+        .handleEvents(receiveSubscription: { subscription in
+          lock.lock()
+          upstreamSubscription = subscription
+          let cancelNow = timedOut
+          lock.unlock()
+          if cancelNow { subscription.cancel() }
+        })
+        .collect()
         .sink(receiveCompletion: {
-          completion = $0
+          lock.lock(); completion = $0; lock.unlock()
           semaphore.signal()
         }, receiveValue: {
-          output = $0
+          lock.lock(); output = $0; lock.unlock()
         })
+      lock.lock(); cancellable = c; lock.unlock()
     }
     switch (semaphore.wait(timeout: timeout)) {
     case .success:
+      lock.lock(); defer { lock.unlock() }
       return (output, completion!)
-    //case .timedOut:
     default:
-      cancel?.cancel()
+      lock.lock()
+      timedOut = true
+      let subscription = upstreamSubscription
+      let c = cancellable
+      lock.unlock()
+      subscription?.cancel()
+      c?.cancel()
       return nil
     }
   }
-  
+
+  /// Batches elements: a new batch starts at every element for which `until` returns true, and
+  /// the final batch is emitted when the upstream finishes.
   public func collect(until: @escaping (Output) -> Bool) -> BatchingPublisher<Output, Failure> {
     return BatchingPublisher(upstream: self, until: until)
   }
-  
+
 }
 
 
+/// See `Publisher.collect(until:)`. Each subscription batches independently.
 public class BatchingPublisher<T, E : Error> : Publisher {
   public typealias Output = [T]
   public typealias Failure = E
-  
-  public let upstreamSubject = PassthroughSubject<T, E>()
-  public let downstreamPublisher : AnyPublisher<[T], E>
+
   public let upstream : AnyPublisher<T, E>
-  public var subscriberCount : Int = 0
-  public var cancel : AnyCancellable? = nil
-  
+  public let until : (T) -> Bool
+
   public init<P : Publisher>(upstream : P, until: @escaping (T) -> Bool) where P.Failure == E, P.Output == T {
     self.upstream = upstream.eraseToAnyPublisher()
-    downstreamPublisher = BatchingPublisher.makeBatched(upstreamSubject, until)
+    self.until = until
   }
-  
-  fileprivate static func makeBatched(_ upstream: PassthroughSubject<T, E>, _ until: @escaping (T) -> Bool) -> AnyPublisher<[T], E> {
-    var pending = [T]()
-    return upstream.compactMap({ (item : T) -> [T]? in
-      var finished : [T]? = nil
-      if until(item) {
-        if !pending.isEmpty {
-          finished = pending
-        }
-        pending = [T]()
-      }
-      pending.append(item)
-      return finished
-    })
-    .eraseToAnyPublisher()
-  }
-  
+
   public func receive<S>(subscriber: S) where S : Subscriber, E == S.Failure, [T] == S.Input {
-    subscriberCount += 1
-    downstreamPublisher.subscribe(BatchedSubscriber(downstream: subscriber, onRemove: self.subscriberRemoved))
-    if cancel == nil {
-      cancel = upstream.subscribe(upstreamSubject)
-    }
-  }
-  
-  fileprivate func subscriberRemoved() {
-    subscriberCount -= 1
-    if (subscriberCount == 0) {
-      cancel?.cancel()
-      cancel = nil
-    }
-  }
-  
-  public class BatchedSubscriber : Subscriber {
-    public typealias Input = [T]
-    public typealias Failure = E
-    
-    public let downstream : AnySubscriber<[T], E>
-    public let onRemove : () -> Void
-    
-    public init <S: Subscriber>(downstream: S, onRemove: @escaping () -> Void) where S.Input == Input, S.Failure == Failure {
-      self.downstream = AnySubscriber(downstream)
-      self.onRemove = onRemove
-    }
-    
-    public func receive(subscription: Subscription) {
-      downstream.receive(subscription: BatchedSubscription(upstream: subscription, onRemove: onRemove))
-    }
-    
-    public func receive(_ input: [T]) -> Subscribers.Demand {
-      return downstream.receive(input)
-    }
-    
-    public func receive(completion: Subscribers.Completion<E>) {
-      downstream.receive(completion: completion)
-    }
-  }
-  
-  public class BatchedSubscription : Subscription {
-    public let upstream : Subscription
-    public let onRemove : () -> Void
-    public init(upstream: Subscription, onRemove: @escaping () -> Void) {
-      self.upstream = upstream
-      self.onRemove = onRemove
-    }
-    public func request(_ demand: Subscribers.Demand) {
-      upstream.request(demand)
-    }
-    
-    public func cancel() {
-      upstream.cancel()
-      onRemove()
-    }
+    let until = self.until
+    var pending = [T]()
+    upstream
+      .compactMap({ (item : T) -> [T]? in
+        var finished : [T]? = nil
+        if until(item) {
+          if !pending.isEmpty {
+            finished = pending
+          }
+          pending = [T]()
+        }
+        pending.append(item)
+        return finished
+      })
+      .append(Deferred { Publishers.Sequence<[[T]], E>(sequence: pending.isEmpty ? [] : [pending]) })
+      .receive(subscriber: subscriber)
   }
 }
 

@@ -15,13 +15,22 @@ public struct PeakDetectionStrategy {
 }
 public enum PeakDetectionSmoothing {
   case none
-  /// Not yet implemented: the Butterworth band-pass filter is being reimplemented. Using this option is a fatal error.
+  /// Butterworth band-pass of order `2 * order` on each edge, after removing the leading DC offset.
+  /// `minimumHz` and `maximumHz` are the −3 dB cutoffs. An edge with nothing to filter is skipped:
+  /// `minimumHz <= 0` leaves only the low-pass, `maximumHz >= samplingHz / 2` only the high-pass.
   case bandpass(samplingHz: Double, minimumHz: Double, maximumHz: Double, order: Int)
+  /// Centred moving average over `window` points (clipped at the ends of the stream).
   case movingAverage(window: Int)
+  /// Stationary-wavelet band limiting to the level-3 details (see `waveletRebuild`).
   case wavelet
 }
 public enum PeakDetecting {
+  /// Robust z-score detection: marks the last high point before each fall of more than
+  /// `thresholdStdDev` standard deviations below the recent mean. Suits raw camera brightness, where
+  /// each beat starts with a sharp fall; it finds nothing on a signal whose beats only fall slowly.
   case significantChange(thresholdStdDev: Double, anomalyInfluence: Double)
+  /// Marks local maxima at least `minimumPeriod` points from any larger value. With `threshold > 0`,
+  /// a maximum must also rise more than `threshold` above the lowest point within that distance.
   case difference(threshold: Double)
 }
 
@@ -96,49 +105,40 @@ extension Publisher {
 }
 
 extension Array {
+  // The detection pipeline is synchronous, so over an array it completes inside `sink`.
   public func markPeaks(minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> [Element]
   where Element : PeakAwarePoint {
-    return handleError(tuple: self.publisher
-      .markPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
-      .collectBlocking(timeout: .now() + TimeInterval(10))
-    )
+    return collectSynchronously(self.publisher
+      .markPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy))
   }
   public func filterPeaks(minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> [Element]
   where Element : PeakAwarePoint {
-    return handleError(tuple: self.publisher
+    return collectSynchronously(self.publisher
       .markPeaks(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
-      .filter({ $0.isPeak })
-      .collectBlocking(timeout: .now() + TimeInterval(5))
-    )
+      .filter({ $0.isPeak }))
   }
-  
+
   public func markPeaksAndTransform(minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> [SourcedPoint2D<Element>]
   where Element : PeakAwarePoint {
-    return handleError(tuple: self.publisher
-      .markPeaksAndTransform(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
-      .collectBlocking(timeout: .now() + TimeInterval(10))
-    )
+    return collectSynchronously(self.publisher
+      .markPeaksAndTransform(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy))
   }
   public func filterPeaksAndTransform(minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> [SourcedPoint2D<Element>]
   where Element : PeakAwarePoint {
-    return handleError(tuple: self.publisher
+    return collectSynchronously(self.publisher
       .markPeaksAndTransform(minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
-      .filter({ $0.isPeak })
-      .collectBlocking(timeout: .now() + TimeInterval(10))
-    )
-  }
-  
-  fileprivate func handleError<Output, Failure>(tuple: ([Output]?, Subscribers.Completion<Failure>?)?) -> [Output] {
-    guard let (maybeOutput, _) = tuple else {
-      fatalError("peaks exceeded timeout")
-    }
-    guard let output = maybeOutput else {
-      fatalError("Unexpected completion with no values returned.")
-    }
-    return output
+      .filter({ $0.isPeak }))
   }
 }
 
+fileprivate func collectSynchronously<P: Publisher>(_ publisher: P) -> [P.Output] where P.Failure == Never {
+  var output = [P.Output]()
+  var finished = false
+  let cancellable = publisher.sink(receiveCompletion: { _ in finished = true }, receiveValue: { output.append($0) })
+  cancellable.cancel()
+  precondition(finished, "peak detection over an array must complete synchronously")
+  return output
+}
 
 //fileprivate class PeakableSourcedPoint2D<Point : Point2D> : SourcedPoint2D<Point> {
 //  var isPeakable : Bool
@@ -153,48 +153,41 @@ extension Array {
 //  }
 //}
 
+/// Centred moving average over `size` points; near the ends of the stream the window is clipped.
 fileprivate func movingAverageScan<T: Point2D, P: Publisher>(_ subject: P, _ size: Int) -> AnyPublisher<P.Output, P.Failure>
 where P.Output : SourcedPoint2D<T> {
-  precondition(size == 1 || size % 2 != 0)
   if (size <= 1) {
     return subject.eraseToAnyPublisher()
   }
-  return windowing(publisher: subject, size: size)
-    .map({ window in
-      let p = window[size/2]
-      return p.map(
-        y: window.reduce(0, { (sum : Double, p2: Point2D) -> Double in sum + p2.y }) / Double(size)
-      )
+  return centeredWindows(subject, before: (size - 1) / 2, after: size / 2)
+    .map({ (window: [P.Output], center: Int) in
+      window[center].map(y: window.reduce(0, { $0 + $1.y }) / Double(window.count))
     })
     .eraseToAnyPublisher()
 }
 
+/// Marks points that are the maximum within `lag` points on either side. With `threshold > 0`, a
+/// maximum must also rise more than `threshold` above the lowest point in that same span.
 fileprivate func differencePeakFinder<T: PeakAwarePoint, E>(
   _ subject: AnyPublisher<T, E>, lag: Int, threshold: Double
 ) -> AnyPublisher<T, E> {
-  assert(threshold == 0)
-  
-  #if DEBUG
-  NSLog("lag: \(lag); threshold: \(threshold)")
-  var lastMax : T?, lastI : Int = -1, i = -1
-  #endif
-  return SlidingMax(window: lag*2).apply(subject, { $0.signal })
+  let maxima = SlidingMax(window: lag*2).apply(subject, { $0.signal })
+  let tagged : AnyPublisher<(max: Bool, element: T), E>
+  if threshold > 0 {
+    tagged = centeredWindows(maxima, before: lag, after: lag)
+      .map { (window: [(max: Bool, element: T)], center: Int) in
+        let (isMax, element) = window[center]
+        guard isMax else { return (max: false, element: element) }
+        let lowest = window.map { $0.element.signal }.min()!
+        return (max: element.signal - lowest > threshold, element: element)
+      }
+      .eraseToAnyPublisher()
+  } else {
+    tagged = maxima
+  }
+  return tagged
     .map { tuple in
       var ( max, element ) = tuple
-      #if DEBUG
-      i += 1
-      if max {
-        if let last = lastMax {
-          let interval = element.ms - last.ms
-          if i - lastI < lag || interval < minimumHeartBeatDurationMs {
-            NSLog("\(interval)ms from \(lastI) to \(i) (\(i - lastI) frames)")
-          }
-        }
-        
-        lastMax = element
-        lastI = i
-      }
-      #endif
       if max {
         element.setPeak()
       }
@@ -203,34 +196,39 @@ fileprivate func differencePeakFinder<T: PeakAwarePoint, E>(
     .eraseToAnyPublisher()
 }
 
+/// Marks the last high point before each significant fall: the highest point, within `minimumPeriod`
+/// points, among samples that drop more than `thresholdStdDev` standard deviations below the recent
+/// mean. In raw camera brightness every beat starts with such a fall, so this finds the brightness
+/// maximum at the start of each beat. A signal whose beats rise sharply and fall slowly (an inverted,
+/// "upright" PPG) has no significant falls; invert it first or use `.difference`.
 fileprivate func significantChangePeakFinder<P : Publisher, Point : PeakAwarePoint>(
   subject : P, minimumPeriod: Int, maximumPeriod: Int, thresholdStdDev: Double, influence: Double
 ) -> AnyPublisher<P.Output, P.Failure>
 where P.Output : SourcedPoint2D<Point> {
-  
-  let detector = SignificantChangeDetector(lag: minimumPeriod / 2, thresholdStdDev: thresholdStdDev, influence: influence)
-  
+
+  let detector = SignificantChangeDetector(lag: max(1, minimumPeriod / 2), thresholdStdDev: thresholdStdDev, influence: influence)
+
   #if DEBUG
   NSLog("minimumPeriod: \(minimumPeriod); maximumPeriod: \(maximumPeriod)")
   #endif
-  
+
+  let hotseat = max(0, minimumPeriod / 2)
   let withSignal = subject.map({ p -> (Int, P.Output) in (detector.receive(p.y), p) })
-  let windowed : AnyPublisher<[(Int, P.Output)], P.Failure> = windowing(publisher: withSignal, size: minimumPeriod)
-  return windowed
-    .map({ (window : [(Int, P.Output)]) in
-      let hotseat = minimumPeriod/2
-      var (signal, out) = window[hotseat]
-      //NSLog("\(signal) \(out.y)")
-      if (signal < 0) {
-        let (_, max) = window.filter({ $0.0 < 0 }).max(by: { $0.1.y < $1.1.y })!
-        if (max.y == out.y) {
+  return centeredWindows(withSignal, before: hotseat, after: max(0, minimumPeriod - 1 - hotseat))
+    .map({ (window : [(Int, P.Output)], center: Int) in
+      let (signal, out) = window[center]
+      if signal < 0 {
+        // the first of the highest significantly-lowered points in the window
+        let highest = window.indices
+          .filter { window[$0].0 < 0 }
+          .max(by: { window[$0].1.y < window[$1].1.y })!
+        if highest == center {
           out.setPeak()
         }
       }
       return out
     })
     .eraseToAnyPublisher()
-  //}
 }
 
 fileprivate func pipeline<P: Publisher>(_ subject: P, minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) -> AnyPublisher<SourcedPoint2D<P.Output>, P.Failure> where P.Output : PeakAware {
@@ -242,8 +240,10 @@ fileprivate func pipeline<P: Publisher>(_ subject: P, minimumPeriod: Int, maximu
     smoothed = wrapped.eraseToAnyPublisher()
   case .movingAverage(let window):
     smoothed = movingAverageScan(wrapped, window)
-  case .bandpass:
-    fatalError("PeakDetectionSmoothing.bandpass is not yet implemented: the Butterworth band-pass filter is being reimplemented.")
+  case .bandpass(let samplingHz, let minimumHz, let maximumHz, let order):
+    smoothed = ButterworthBandPass(bottomHz: minimumHz, topHz: maximumHz, numSections: order, sampleHz: samplingHz).apply(
+      LeadingDCRemoval().apply(wrapped)
+    )
   case .wavelet:
     smoothed = waveletRebuild(wrapped)
   }
@@ -265,9 +265,12 @@ public class PeakDetector<Input : PeakAwarePoint, Failure : Error> : Publisher {
   fileprivate let publisher : AnyPublisher<Output, Failure>
   
   fileprivate init<P: Publisher>(_ upstream: P, minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) where P.Failure == Failure, P.Output == Input {
-    let tagged = pipeline(upstream, minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
-    let unwrapped = tagged.map({ $0.source })
-    self.publisher = unwrapped.eraseToAnyPublisher()
+    // Built per subscription: the filters and detectors are stateful.
+    self.publisher = Deferred {
+      pipeline(upstream, minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
+    }
+    .map({ $0.source })
+    .eraseToAnyPublisher()
   }
   
   public func receive<S>(subscriber: S)
@@ -281,7 +284,11 @@ public class TransformingPeakDetector<Input : PeakAwarePoint, Failure : Error> :
   fileprivate let publisher : AnyPublisher<Output, Failure>
   
   fileprivate init<P: Publisher>(_ upstream: P, minimumPeriod: Int, maximumPeriod: Int, strategy: PeakDetectionStrategy) where P.Failure == Failure, P.Output == Input {
-    self.publisher = pipeline(upstream, minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
+    // Built per subscription: the filters and detectors are stateful.
+    self.publisher = Deferred {
+      pipeline(upstream, minimumPeriod: minimumPeriod, maximumPeriod: maximumPeriod, strategy: strategy)
+    }
+    .eraseToAnyPublisher()
   }
   
   public func receive<S>(subscriber: S)

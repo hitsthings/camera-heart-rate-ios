@@ -43,7 +43,7 @@ public func stdDev<S: Sequence>(_ xs: S, mean: Double) -> Double where S.Element
       return (x - mean) * (x - mean)
     }
     .reduce(0.0, { (a,b) in a + b })
-  return count == 0 ? 0 : sumSquaredDiffs / Double(count)
+  return count == 0 ? 0 : sqrt(sumSquaredDiffs / Double(count))
 }
 public func stdDev(_ xs: [Double], mean: Double) -> Double {
   if xs.isEmpty {
@@ -52,7 +52,7 @@ public func stdDev(_ xs: [Double], mean: Double) -> Double {
   let sumSquaredDiffs = xs
     .map { x in (x - mean) * (x - mean) }
     .reduce(0, { (a,b) in a + b })
-  return sumSquaredDiffs / Double(xs.count)
+  return sqrt(sumSquaredDiffs / Double(xs.count))
 }
 
 public func linearRegression(xs: [Double], ys: [Double]) -> LinearRegression {
@@ -80,6 +80,7 @@ public class SlidingStats {
   private var windowSum = 0.0
   private var windowMean = 0.0
   private var windowDSquared = 0.0
+  private var removalsSinceRecompute = 0
     
   public init(size: Int) {
     precondition(size > 0)
@@ -90,7 +91,7 @@ public class SlidingStats {
   public var isFilled: Bool { get { window.count == size } }
     
   public func stdDev() -> Double {
-    return window.count > 0 ? sqrt(windowDSquared/Double(window.count)) : 0
+    return window.count > 0 ? sqrt(max(0, windowDSquared) / Double(window.count)) : 0
   }
   public func mean() -> Double {
     return windowMean
@@ -114,6 +115,15 @@ public class SlidingStats {
       windowMean = windowSum / Double(window.count)
       let dSquaredDecrement = (oldY - windowMean) * (oldY - previousMean)
       windowDSquared -= dSquaredDecrement
+
+      // The running updates accumulate rounding error; recompute exactly once per window length.
+      removalsSinceRecompute += 1
+      if removalsSinceRecompute >= size {
+        removalsSinceRecompute = 0
+        windowSum = window.reduce(0, +)
+        windowMean = windowSum / Double(window.count)
+        windowDSquared = window.reduce(0) { $0 + ($1 - windowMean) * ($1 - windowMean) }
+      }
     }
   }
 }
@@ -220,7 +230,9 @@ public class SlidingMax<Element> {
     var distance = 0
     for i in stride(from: maxes.count - 1, through: 0, by: -1) {
       let prev = maxes[i]
-      let existingWins = value < prev.value || (value == prev.value && prev.distance >= requiredDistance)
+      // An equal value never displaces an earlier one, so a flat (e.g. clipped) stretch
+      // yields at most one maximum: its first sample.
+      let existingWins = value <= prev.value
       if existingWins { // new value isn't as big as this one. we stop here
         if i < maxes.count - 1 { // remove all the elements we counted as beat.
           maxes.removeLast(maxes.count - i - 1)
@@ -264,11 +276,18 @@ public class SlidingMax<Element> {
     return ret
   }
   
+  /// Labels each element of `subject` as a local maximum or not. Each subscription gets its own
+  /// detection state; this instance's own state is not used.
   public func apply<P : Publisher>(_ subject: P, _ getValue: @escaping (P.Output) -> Value) -> AnyPublisher<(max: Bool, element:P.Output), P.Failure> where P.Output == Element {
-    return AppendingPublisher(
-      subject.compactMap { self.process($0, value: getValue($0)) },
-      conclude: { self.flush() }
-    ).eraseToAnyPublisher()
+    let window = windowLength
+    return Deferred { () -> AppendingPublisher<Publishers.CompactMap<P, (max: Bool, element: Element)>> in
+      let state = SlidingMax(window: window)
+      return AppendingPublisher(
+        subject.compactMap { state.process($0, value: getValue($0)) },
+        conclude: { state.flush() }
+      )
+    }
+    .eraseToAnyPublisher()
   }
 }
 
@@ -283,20 +302,13 @@ public class AppendingPublisher<Upstream: Publisher> : Publisher {
     self.conclude = conclude
   }
   
+  /// After `upstream` finishes, emits the elements `conclude` returns, honouring downstream demand.
+  /// `conclude` is not called if `upstream` fails or the subscription is cancelled.
   public func receive<S>(subscriber: S) where S : Subscriber, Failure == S.Failure, Output == S.Input {
-    var cancelled = false
-    upstream.handleEvents(
-      receiveCompletion: { (_) in
-        if cancelled {
-          return
-        }
-        for item in self.conclude() {
-          let _ = subscriber.receive(item)
-        }
-      },
-      receiveCancel: { cancelled = true }
-    )
-    .receive(subscriber: subscriber)
+    let conclude = self.conclude
+    upstream
+      .append(Deferred { Publishers.Sequence<[Output], Failure>(sequence: conclude()) })
+      .receive(subscriber: subscriber)
   }
 }
 
@@ -347,6 +359,7 @@ public class RunningApproximatePercentiles {
   
   @discardableResult
   fileprivate func _send(_ _x : Double) -> Bool {
+    guard _x.isFinite else { return false }
     let x = Int(_x)
     if x < minValue || x > maxValue {
       return false
@@ -357,30 +370,28 @@ public class RunningApproximatePercentiles {
   }
   
   fileprivate func calculateStats() -> Stats? {
-    if countBuckets.isEmpty {
+    let count = countBuckets.reduce(0, { $0 + $1 })
+    if count == 0 {
       return nil
     }
-    let count = countBuckets.reduce(0, { $0 + $1 })
-    
+
+    // 0-based rank of the sample each percentile sits on
     let p10N = count*1/10
     let medianN = count/2
     let p90N = count*9/10
-    
-    var numLess = 0
+
+    var numBelow = 0 // samples in buckets before bucket i
     var i = 0
-    let maxed = Double(maxValue)
     let min = Double(minValue)
     let err = Double(errorMargin)
-    
-    let vals = [p10N, medianN, p90N].map { (cutoff: Int) -> Double in
-      while i < self.maxI {
-        if numLess > cutoff {
-          return (Double(i) + 0.5) * err + min // 0.5 to get the middle of the bucket range
-        }
-        numLess += self.countBuckets[i]
+
+    let vals = [p10N, medianN, p90N].map { (rank: Int) -> Double in
+      // advance to the bucket that holds the sample of this rank
+      while i < self.maxI && numBelow + self.countBuckets[i] <= rank {
+        numBelow += self.countBuckets[i]
         i += 1
       }
-      return maxed
+      return (Double(i) + 0.5) * err + min // 0.5 to get the middle of the bucket range
     }
     let stats = Stats(median: vals[1], p10: vals[0], p90: vals[2])
     #if DEBUG
