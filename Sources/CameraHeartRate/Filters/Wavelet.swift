@@ -4,12 +4,12 @@
 import Foundation
 import Combine
 
-public struct Wavelet {
-  public let mother: [Double]
-  public let father: [Double]
+struct Wavelet {
+  let mother: [Double]
+  let father: [Double]
   // length of mother (wavelet, g) and father (scaling, h)
-  public let f: Int
-  public init(mother: [Double], father: [Double]) {
+  let f: Int
+  init(mother: [Double], father: [Double]) {
     if (mother.count != father.count) {
       fatalError("mother and father must be same length")
     }
@@ -20,7 +20,7 @@ public struct Wavelet {
 }
 
 
-public let symlet4 = Wavelet(
+let symlet4 = Wavelet(
   mother: [
     0,          -0.1071489,  0.04191097, 0.70373907, -1.13665824,  0.42123453,
     0.14031762, -0.0178247, -0.04557035, 0,           0,           0,
@@ -32,7 +32,7 @@ public let symlet4 = Wavelet(
     0,           0,           0
   ]
 )
-public let haar = Wavelet(
+let haar = Wavelet(
   mother: [0, 1, -1, 0],
   father: [0, 1, 1, 0]
 )
@@ -84,7 +84,7 @@ fileprivate func approximationKernels(_ wavelet: Wavelet, maxLevel: Int) -> [Ker
 /// point and the output stays aligned with it. The sum of the details from level `a` through `b` is
 /// the level `a-1` approximation minus the level `b` approximation, so the whole operation is a
 /// single linear-phase-ish FIR filter. The signal is extended by repeating its first and last values.
-public func waveletRebuild<T: SignalSample, E, P: Publisher>(_ subject: P, wavelet: Wavelet = symlet4, _ levelsOfInterest: ClosedRange<Int> = 3...3) -> AnyPublisher<DerivedSample<T>, E>
+func waveletRebuild<T: SignalSample, E, P: Publisher>(_ subject: P, wavelet: Wavelet = symlet4, _ levelsOfInterest: ClosedRange<Int> = 3...3) -> AnyPublisher<DerivedSample<T>, E>
 where E == P.Failure, P.Output == DerivedSample<T> {
   let minLevel = max(1, levelsOfInterest.lowerBound)
   let maxLevel = max(minLevel, levelsOfInterest.upperBound)

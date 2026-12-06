@@ -6,7 +6,7 @@ import Combine
 
 /// Re-emits every element of `p`, each one only after `n - 1` later elements have arrived
 /// (the tail is released when `p` finishes).
-public func delayBy<T, E, P : Publisher>(by n: Int, _ p: P) -> AnyPublisher<T, E>
+func delayBy<T, E, P : Publisher>(by n: Int, _ p: P) -> AnyPublisher<T, E>
 where T == P.Output, E == P.Failure{
   if n <= 1 {
     return p.eraseToAnyPublisher()
@@ -30,7 +30,7 @@ where T == P.Output, E == P.Failure{
 
 /// Sliding windows of up to `size` elements: growing windows while the stream starts, full
 /// windows while it runs, and shrinking windows after it finishes.
-public func windowing<T, E, P : Publisher>(publisher : P, maxSize size: Int) -> AnyPublisher<[T], E>
+func windowing<T, E, P : Publisher>(publisher : P, maxSize size: Int) -> AnyPublisher<[T], E>
   where T == P.Output, E == P.Failure {
   return Deferred { () -> AnyPublisher<[T], E> in
     var last : [T]? = nil
@@ -67,7 +67,7 @@ public func windowing<T, E, P : Publisher>(publisher : P, maxSize size: Int) -> 
   }
   .eraseToAnyPublisher()
 }
-public func windowing<T, E, P : Publisher>(publisher : P, size: Int) -> AnyPublisher<[T], E>
+func windowing<T, E, P : Publisher>(publisher : P, size: Int) -> AnyPublisher<[T], E>
   where T == P.Output, E == P.Failure {
   return windowing(publisher: publisher, maxSize: size)
     .compactMap({ return $0.count == size ? $0 : nil })
@@ -110,26 +110,26 @@ func centeredWindows<T, E, P : Publisher>(_ publisher: P, before: Int, after: In
   .eraseToAnyPublisher()
 }
 
-public func windowing2<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T?, T?), E>
+func windowing2<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T?, T?), E>
   where T == P.Output, E == P.Failure {
   return p.map({ (p: T) -> T? in p }).append(nil, nil)
     .scan((nil, nil), { ($0.1, $1) })
     .eraseToAnyPublisher()
 }
-public func windowing3<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T?, T?, T?), E>
+func windowing3<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T?, T?, T?), E>
   where T == P.Output, E == P.Failure {
   return p.map({ (p: T) -> T? in p }).append(nil, nil, nil)
     .scan((nil, nil, nil), { ($0.1, $0.2, $1) })
     .eraseToAnyPublisher()
 }
-public func windowing4<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T?, T?, T?, T?), E>
+func windowing4<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T?, T?, T?, T?), E>
   where T == P.Output, E == P.Failure {
     return p.map({ (p: T) -> T? in p }).append(nil, nil, nil, nil)
     .scan((nil, nil, nil, nil), { ($0.1, $0.2, $0.3, $1) })
     .eraseToAnyPublisher()
 }
 
-public func fullWindows<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T, T), E>
+func fullWindows<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T, T), E>
   where (T?, T?) == P.Output, E == P.Failure {
   return p
   .compactMap { (ps: (T?, T?)) -> (T, T)? in
@@ -140,7 +140,7 @@ public func fullWindows<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T, T), E>
   }
   .eraseToAnyPublisher()
 }
-public func fullWindows<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T, T, T), E>
+func fullWindows<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T, T, T), E>
   where (T?, T?, T?) == P.Output, E == P.Failure {
   return p
   .compactMap { (ps: (T?, T?, T?)) -> (T, T, T)? in
@@ -151,7 +151,7 @@ public func fullWindows<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T, T, T), 
   }
   .eraseToAnyPublisher()
 }
-public func fullWindows<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T, T, T, T), E>
+func fullWindows<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T, T, T, T), E>
   where (T?, T?, T?, T?) == P.Output, E == P.Failure {
   return p
   .compactMap { (ps: (T?, T?, T?, T?)) -> (T, T, T, T)? in
@@ -163,20 +163,20 @@ public func fullWindows<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T, T, T, T
   .eraseToAnyPublisher()
 }
 
-public struct WindowingArray<Base : MutableCollection> where Base.Index == Int {
+struct WindowingArray<Base : MutableCollection> where Base.Index == Int {
   private var _base : Base
   private let _size : Int
   private var _offset : Int
   private var _innerOffset : Int
   
-  public init(_ base : Base) {
+  init(_ base : Base) {
     self._base = base
     self._size = base.count
     self._offset = 0
     self._innerOffset = 0
   }
   
-  public init<T>(repeating: T, count: Int) where Base == [T] {
+  init<T>(repeating: T, count: Int) where Base == [T] {
     self._base = [T](repeating: repeating, count: count)
     self._size = count
     self._offset = 0
@@ -185,7 +185,7 @@ public struct WindowingArray<Base : MutableCollection> where Base.Index == Int {
 }
 
 extension WindowingArray : RandomAccessCollection, MutableCollection {
-  public subscript(position: Base.Index) -> Base.Element {
+  subscript(position: Base.Index) -> Base.Element {
     get {
       self._base[(_innerOffset + position - _offset) % _size]
     }
@@ -194,16 +194,16 @@ extension WindowingArray : RandomAccessCollection, MutableCollection {
     }
   }
   
-  public func index(after i: Int) -> Int {
+  func index(after i: Int) -> Int {
     _base.index(after: i)
   }
   
-  public typealias Index = Base.Index
+  typealias Index = Base.Index
   
-  public var startIndex: Index { _offset }
-  public var endIndex: Index { _offset + _size }
+  var startIndex: Index { _offset }
+  var endIndex: Index { _offset + _size }
   
-  public mutating func append(_ item: Base.Element) {
+  mutating func append(_ item: Base.Element) {
     let i = _innerOffset // what is currently the oldest element, becomes the newest
     _innerOffset = (_innerOffset + 1) % _size
     _offset += 1

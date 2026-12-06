@@ -184,7 +184,7 @@ public class CubicSplineInterpolator {
       return max(0, low - 1)
   }
   
-  public func _interpolate(_ queryX: Double) -> Double {
+  func _interpolate(_ queryX: Double) -> Double {
     if lastIndex < 0 { return 0 } // if no inputs, default to 0
     
     let i = customBinarySearch(queryX)

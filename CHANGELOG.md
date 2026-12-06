@@ -8,6 +8,14 @@ contain breaking API changes.
 ## [Unreleased]
 
 ### Changed
+- The public API is limited to what an app uses: the session, frame sources, filters, peak detection,
+  interpolation, real-time quality and the summary. Internal plumbing is no longer public: the
+  windowing and batching publishers (`windowing*`, `fullWindows`, `delayBy`, `WindowingArray`,
+  `BatchingPublisher`, `collect(until:)`, `collectBlocking`, `AppendingPublisher`), the statistics
+  helpers (`mean`, `stdDev`, `SlidingStats`, `SlidingMean`, `SlidingMax`, regressions,
+  `RunningApproximatePercentiles`, `SignificantChangeDetector`), interval and segment analysis
+  (`SegmentIntervals`, `SegmentPoints`, `SegmentPeaks`, `MarkedSegment`, `determineSegmentQuality`,
+  `QualityInfo`, `RunningIntervalStats`) and the wavelet internals (`Wavelet`, `waveletRebuild`).
 - The session summary is a typed `SessionSummary` (`segments` of `Segment` with `startMark`,
   `endMark`, `durationMs` and `Stats`; `rawData`; `droppedRanges`) instead of an `NSDictionary`.
   `summarize` returns it and `HeartRateSession.summary` publishes it. It is `Codable` and encodes

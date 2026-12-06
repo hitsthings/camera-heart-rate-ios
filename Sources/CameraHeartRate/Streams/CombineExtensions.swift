@@ -12,7 +12,7 @@ extension Publisher {
   ///
   /// Blocks the calling thread: do not call it on a queue the publisher delivers on (such as the
   /// main queue for a publisher that uses `receive(on: DispatchQueue.main)`).
-  public func collectBlocking(timeout: DispatchTime) -> ([Output]?, Subscribers.Completion<Failure>)? {
+  func collectBlocking(timeout: DispatchTime) -> ([Output]?, Subscribers.Completion<Failure>)? {
     let semaphore = DispatchSemaphore(value: 0)
     let lock = NSLock()
     var output : [Output]?
@@ -58,7 +58,7 @@ extension Publisher {
 
   /// Batches elements: a new batch starts at every element for which `until` returns true, and
   /// the final batch is emitted when the upstream finishes.
-  public func collect(until: @escaping (Output) -> Bool) -> BatchingPublisher<Output, Failure> {
+  func collect(until: @escaping (Output) -> Bool) -> BatchingPublisher<Output, Failure> {
     return BatchingPublisher(upstream: self, until: until)
   }
 
@@ -66,19 +66,19 @@ extension Publisher {
 
 
 /// See `Publisher.collect(until:)`. Each subscription batches independently.
-public class BatchingPublisher<T, E : Error> : Publisher {
-  public typealias Output = [T]
-  public typealias Failure = E
+class BatchingPublisher<T, E : Error> : Publisher {
+  typealias Output = [T]
+  typealias Failure = E
 
-  public let upstream : AnyPublisher<T, E>
-  public let until : (T) -> Bool
+  let upstream : AnyPublisher<T, E>
+  let until : (T) -> Bool
 
-  public init<P : Publisher>(upstream : P, until: @escaping (T) -> Bool) where P.Failure == E, P.Output == T {
+  init<P : Publisher>(upstream : P, until: @escaping (T) -> Bool) where P.Failure == E, P.Output == T {
     self.upstream = upstream.eraseToAnyPublisher()
     self.until = until
   }
 
-  public func receive<S>(subscriber: S) where S : Subscriber, E == S.Failure, [T] == S.Input {
+  func receive<S>(subscriber: S) where S : Subscriber, E == S.Failure, [T] == S.Input {
     let until = self.until
     var pending = [T]()
     upstream
@@ -99,18 +99,18 @@ public class BatchingPublisher<T, E : Error> : Publisher {
 }
 
 
-public struct SegmentedWithBoundary<S : Sequence> : IteratorProtocol, Sequence, LazySequenceProtocol {
+struct SegmentedWithBoundary<S : Sequence> : IteratorProtocol, Sequence, LazySequenceProtocol {
   private var nextElement : S.Element?
   private var baseIterator : S.Iterator
   private let isBoundary : (S.Element) -> Bool
 
-  public init(base : S, isBoundary : @escaping (S.Element) -> Bool) {
+  init(base : S, isBoundary : @escaping (S.Element) -> Bool) {
     self.baseIterator = base.makeIterator()
     self.nextElement = self.baseIterator.next()
     self.isBoundary = isBoundary
   }
 
-  public mutating func next() -> [S.Element]? {
+  mutating func next() -> [S.Element]? {
     guard let first = nextElement else {
       return nil
     }
@@ -135,7 +135,7 @@ extension RandomAccessCollection {
     /// but not including the index N, and is false for all elements
     /// starting with index N.
     /// Behavior is undefined if there is no such N.
-    public func binarySearch(predicate: (Element) -> Bool) -> Index {
+    func binarySearch(predicate: (Element) -> Bool) -> Index {
         var low = startIndex
         var high = endIndex
         while low != high {
@@ -169,7 +169,7 @@ extension Sequence {
   /**
    Similar to split but the boundary is included in _both_ sides. so [1,2,3,4,5].segment(on: { $0 % 2 == 0 }) would return
    */
-  @inlinable public func segment(on isBoundary: @escaping (Element) -> Bool) -> SegmentedWithBoundary<Self> {
+  func segment(on isBoundary: @escaping (Element) -> Bool) -> SegmentedWithBoundary<Self> {
     return SegmentedWithBoundary(base: self, isBoundary: isBoundary)
   }
 }

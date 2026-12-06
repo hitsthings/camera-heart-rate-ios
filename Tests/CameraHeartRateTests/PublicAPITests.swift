@@ -92,10 +92,9 @@ final class PublicAPITests: XCTestCase {
 
     let dropped = [DroppedFrameInfo(timeMs: 5000), DroppedFrameInfo(timeMs: 5033)].publisher
       .setFailureType(to: Never.self)
-    guard let (ranges, _) = asRanges(dropped, fps: fps).collectBlocking(timeout: .now() + 2),
-          let droppedRanges = ranges else {
-      return XCTFail("asRanges timed out")
-    }
+    // a sequence publisher delivers synchronously, so the ranges are all here once sink returns
+    var droppedRanges = [DroppedFrameRange]()
+    asRanges(dropped, fps: fps).sink { droppedRanges.append($0) }.cancel()
 
     let summary = summarize(
       points, dropped: droppedRanges, marks: [TimeMark(label: "mid", timeMs: 10_000)],

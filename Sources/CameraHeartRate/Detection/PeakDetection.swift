@@ -41,18 +41,18 @@ public protocol PeakAware {
 
 public typealias PeakAwareSample = SignalSample & PeakAware
 
-public protocol HasPeaks {
+protocol HasPeaks {
   associatedtype Sample : SignalSample
   var peaks: [Sample] { get }
 }
 
-public typealias PeakedSegment = SignalSegment & HasPeaks
+typealias PeakedSegment = SignalSegment & HasPeaks
 
-public struct SegmentPeaks<Sample:SignalSample> : PeakedSegment {
+struct SegmentPeaks<Sample:SignalSample> : PeakedSegment {
   
-  public let startMs: Double
-  public let endMs: Double
-  public let peaks: [Sample]
+  let startMs: Double
+  let endMs: Double
+  let peaks: [Sample]
   
   fileprivate init(startMs: Double, endMs: Double, _ peaks: [Sample]) {
     self.startMs = startMs
@@ -60,7 +60,7 @@ public struct SegmentPeaks<Sample:SignalSample> : PeakedSegment {
     self.peaks = peaks
   }
   
-  public static func concat(_ items: [Self]) -> Self? {
+  static func concat(_ items: [Self]) -> Self? {
     guard let start = items.first else { return nil }
     guard let end = items.last else { return nil }
     let elements = items.flatMap({ $0.peaks })
@@ -68,7 +68,7 @@ public struct SegmentPeaks<Sample:SignalSample> : PeakedSegment {
   }
 }
 
-public func toPeaks<Sample:PeakAwareSample>(segment: SegmentPoints<Sample>) -> SegmentPeaks<Sample> {
+func toPeaks<Sample:PeakAwareSample>(segment: SegmentPoints<Sample>) -> SegmentPeaks<Sample> {
   let peaks = segment.points.filter({ $0.isPeak })
   return SegmentPeaks(startMs: segment.startMs, endMs: segment.endMs, peaks)
 }

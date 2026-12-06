@@ -24,18 +24,18 @@ internal func rootMeanSquared<T : FloatingPoint & Numeric>(_ xs: [T]) -> T {
   return sqrt(sumOfSquares / T(xs.count))
 }
 
-public func mean<S: Sequence>(_ xs: S) -> Double where S.Element == Double {
+func mean<S: Sequence>(_ xs: S) -> Double where S.Element == Double {
   var count : Int = 0
   return xs.reduce(0, { (a,b) in
     count += 1
     return a + b
   }) / Double(count)
 }
-public func mean(_ xs: [Double]) -> Double {
+func mean(_ xs: [Double]) -> Double {
   xs.reduce(0, { (a,b) in a + b }) / Double(xs.count)
 }
 
-public func stdDev<S: Sequence>(_ xs: S, mean: Double) -> Double where S.Element == Double {
+func stdDev<S: Sequence>(_ xs: S, mean: Double) -> Double where S.Element == Double {
   var count : Int = 0
   let sumSquaredDiffs = xs
     .map { x in
@@ -45,7 +45,7 @@ public func stdDev<S: Sequence>(_ xs: S, mean: Double) -> Double where S.Element
     .reduce(0.0, { (a,b) in a + b })
   return count == 0 ? 0 : sqrt(sumSquaredDiffs / Double(count))
 }
-public func stdDev(_ xs: [Double], mean: Double) -> Double {
+func stdDev(_ xs: [Double], mean: Double) -> Double {
   if xs.isEmpty {
     return 0
   }
@@ -55,7 +55,7 @@ public func stdDev(_ xs: [Double], mean: Double) -> Double {
   return sqrt(sumSquaredDiffs / Double(xs.count))
 }
 
-public func linearRegression(xs: [Double], ys: [Double]) -> LinearRegression {
+func linearRegression(xs: [Double], ys: [Double]) -> LinearRegression {
   let xxs = xs.map { x in x * x }
   let yys = ys.map { y in y * y }
   let xys = zip(xs, ys).map { (a, b) in a * b }
@@ -73,8 +73,8 @@ public func linearRegression(xs: [Double], ys: [Double]) -> LinearRegression {
 
 // incremental work inspired by
 // https://nestedsoftware.com/2018/03/27/calculating-standard-deviation-on-streaming-data-253l.23919.html
-public class SlidingStats {
-  public let size:Int
+class SlidingStats {
+  let size:Int
   
   private var window : [Double] = []
   private var windowSum = 0.0
@@ -82,22 +82,22 @@ public class SlidingStats {
   private var windowDSquared = 0.0
   private var removalsSinceRecompute = 0
     
-  public init(size: Int) {
+  init(size: Int) {
     precondition(size > 0)
     self.size = size
   }
     
-  public var last: Double? { get { window.last } }
-  public var isFilled: Bool { get { window.count == size } }
+  var last: Double? { get { window.last } }
+  var isFilled: Bool { get { window.count == size } }
     
-  public func stdDev() -> Double {
+  func stdDev() -> Double {
     return window.count > 0 ? sqrt(max(0, windowDSquared) / Double(window.count)) : 0
   }
-  public func mean() -> Double {
+  func mean() -> Double {
     return windowMean
   }
     
-  public func receive(_ y : Double) {
+  func receive(_ y : Double) {
     // add new
     window.append(y)
     
@@ -128,24 +128,24 @@ public class SlidingStats {
   }
 }
 
-public class SlidingMean {
-  public let size:Int
+class SlidingMean {
+  let size:Int
   
   private var window : [Double] = []
   private var windowSum = 0.0
     
-  public init(size: Int) {
+  init(size: Int) {
     precondition(size > 0)
     self.size = size
   }
     
-  public var last: Double? { get { window.last } }
-  public var isFilled: Bool { get { window.count == size } }
-  public func mean() -> Double {
+  var last: Double? { get { window.last } }
+  var isFilled: Bool { get { window.count == size } }
+  func mean() -> Double {
     return windowSum / Double(window.count)
   }
     
-  public func receive(_ y : Double) {
+  func receive(_ y : Double) {
     // add new
     window.append(y)
     
@@ -158,32 +158,32 @@ public class SlidingMean {
   }
 }
 
-public protocol Regression {
+protocol Regression {
   func get(_ queryX: Double) -> Double
   func error(x:Double, y:Double) -> Double
 }
 
-public struct LinearRegression {
-  public let m: Double
-  public let b: Double
+struct LinearRegression {
+  let m: Double
+  let b: Double
 }
 extension LinearRegression : Regression {
-  public func get(_ queryX: Double) -> Double {
+  func get(_ queryX: Double) -> Double {
     return m * queryX + b
   }
-  public func error(x:Double, y:Double) -> Double {
+  func error(x:Double, y:Double) -> Double {
     return y - get(x)
   }
 }
 
-public class SlidingLinearRegressor {
-  public let sX : SlidingStats
-  public let sY : SlidingStats
-  public let sXX : SlidingMean
-  public let sYY : SlidingMean
-  public let sXY : SlidingMean
+class SlidingLinearRegressor {
+  let sX : SlidingStats
+  let sY : SlidingStats
+  let sXX : SlidingMean
+  let sYY : SlidingMean
+  let sXY : SlidingMean
   
-  public init(size: Int) {
+  init(size: Int) {
     self.sX = SlidingStats(size: size)
     self.sY = SlidingStats(size: size)
     self.sXX = SlidingMean(size: size)
@@ -191,7 +191,7 @@ public class SlidingLinearRegressor {
     self.sXY = SlidingMean(size: size)
   }
   
-  public func receive(x: Double, y: Double) {
+  func receive(x: Double, y: Double) {
     sX.receive(x)
     sY.receive(y)
     sXX.receive(x * x)
@@ -199,7 +199,7 @@ public class SlidingLinearRegressor {
     sXY.receive(x * y)
   }
   
-  public func regress() -> LinearRegression {
+  func regress() -> LinearRegression {
     let mX : Double = sX.mean()
     let mY : Double = sY.mean()
     let mXY : Double = sXY.mean()
@@ -212,16 +212,16 @@ public class SlidingLinearRegressor {
   }
 }
 
-public class SlidingMax<Element> {
-  public typealias Value = Double
+class SlidingMax<Element> {
+  typealias Value = Double
   
-  public var nextIndex = 0
-  public var maxes : [(distance:Int, value:Value, index:Int, element: Element)] = []
-  public var toProcess : [(element:Element, index:Int)] = []
-  public let requiredDistance : Int
-  public let windowLength: Int
+  var nextIndex = 0
+  var maxes : [(distance:Int, value:Value, index:Int, element: Element)] = []
+  var toProcess : [(element:Element, index:Int)] = []
+  let requiredDistance : Int
+  let windowLength: Int
   
-  public init(window: Int) {
+  init(window: Int) {
     self.windowLength = window
     self.requiredDistance = window / 2
   }
@@ -247,7 +247,7 @@ public class SlidingMax<Element> {
     return distance
   }
   
-  public func process(_ element: Element, value: Value) -> (max: Bool, element: Element)? {
+  func process(_ element: Element, value: Value) -> (max: Bool, element: Element)? {
     // add the new element
     toProcess.append((element:element, index: nextIndex))
     maxes.append((distance: maxDistancePast(value), value: value, index: nextIndex, element: element))
@@ -278,7 +278,7 @@ public class SlidingMax<Element> {
   
   /// Labels each element of `subject` as a local maximum or not. Each subscription gets its own
   /// detection state; this instance's own state is not used.
-  public func apply<P : Publisher>(_ subject: P, _ getValue: @escaping (P.Output) -> Value) -> AnyPublisher<(max: Bool, element:P.Output), P.Failure> where P.Output == Element {
+  func apply<P : Publisher>(_ subject: P, _ getValue: @escaping (P.Output) -> Value) -> AnyPublisher<(max: Bool, element:P.Output), P.Failure> where P.Output == Element {
     let window = windowLength
     return Deferred { () -> AppendingPublisher<Publishers.CompactMap<P, (max: Bool, element: Element)>> in
       let state = SlidingMax(window: window)
@@ -291,20 +291,20 @@ public class SlidingMax<Element> {
   }
 }
 
-public class AppendingPublisher<Upstream: Publisher> : Publisher {
-  public typealias Output = Upstream.Output
-  public typealias Failure = Upstream.Failure
+class AppendingPublisher<Upstream: Publisher> : Publisher {
+  typealias Output = Upstream.Output
+  typealias Failure = Upstream.Failure
   
-  public let upstream : Upstream
-  public let conclude : () -> [Output]
-  public init(_ upstream: Upstream, conclude: @escaping () -> [Output]) {
+  let upstream : Upstream
+  let conclude : () -> [Output]
+  init(_ upstream: Upstream, conclude: @escaping () -> [Output]) {
     self.upstream = upstream
     self.conclude = conclude
   }
   
   /// After `upstream` finishes, emits the elements `conclude` returns, honouring downstream demand.
   /// `conclude` is not called if `upstream` fails or the subscription is cancelled.
-  public func receive<S>(subscriber: S) where S : Subscriber, Failure == S.Failure, Output == S.Input {
+  func receive<S>(subscriber: S) where S : Subscriber, Failure == S.Failure, Output == S.Input {
     let conclude = self.conclude
     upstream
       .append(Deferred { Publishers.Sequence<[Output], Failure>(sequence: conclude()) })
@@ -312,23 +312,23 @@ public class AppendingPublisher<Upstream: Publisher> : Publisher {
   }
 }
 
-public class RunningApproximatePercentiles {
+class RunningApproximatePercentiles {
   
-  public struct Stats {
-    public let median: Double
-    public let p10: Double
-    public let p90: Double
+  struct Stats {
+    let median: Double
+    let p10: Double
+    let p90: Double
   }
   
-  public let minValue : Int
-  public let maxValue : Int
-  public let errorMargin : Int
-  public let maxI : Int
+  let minValue : Int
+  let maxValue : Int
+  let errorMargin : Int
+  let maxI : Int
   
   fileprivate var countBuckets : [Int]
   fileprivate var stats : Stats? = nil
   
-  public init(min: Int, max: Int, errorMargin: Int) {
+  init(min: Int, max: Int, errorMargin: Int) {
     self.minValue = min
     self.maxValue = max
     self.errorMargin = errorMargin
@@ -336,20 +336,20 @@ public class RunningApproximatePercentiles {
     self.countBuckets = [Int](repeating: 0, count: maxI + 1)
   }
   
-  public func send(_ x : Double) {
+  func send(_ x : Double) {
     if _send(x) {
       stats = nil
     }
   }
   
-  public func send(_ xs : [Double]) {
+  func send(_ xs : [Double]) {
     for x in xs {
       _send(x)
     }
     stats = nil
   }
   
-  public func getStats() -> Stats? {
+  func getStats() -> Stats? {
     if stats != nil {
       return stats
     }
@@ -414,17 +414,17 @@ public class RunningApproximatePercentiles {
 
 // This uses https://stackoverflow.com/questions/22583391/peak-signal-detection-in-realtime-timeseries-data?noredirect=1&lq=1
 // TODO: Should credit if we stick with this
-public class SignificantChangeDetector {
-  public let window : SlidingStats
-  public let thresholdStdDev : Double
-  public let influence : Double
-  public init(lag: Int, thresholdStdDev: Double, influence: Double) {
+class SignificantChangeDetector {
+  let window : SlidingStats
+  let thresholdStdDev : Double
+  let influence : Double
+  init(lag: Int, thresholdStdDev: Double, influence: Double) {
     self.window = SlidingStats(size: lag)
     self.thresholdStdDev = thresholdStdDev
     self.influence = influence
   }
 
-  public func receive(_ y : Double) -> Int {
+  func receive(_ y : Double) -> Int {
     if !window.isFilled || abs(y - window.mean()) <= thresholdStdDev * window.stdDev() {
       window.receive(y)
       return 0

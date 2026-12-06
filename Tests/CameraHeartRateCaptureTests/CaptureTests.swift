@@ -4,6 +4,7 @@
 import XCTest
 import Combine
 import AVFoundation
+@testable import CameraHeartRate
 @testable import CameraHeartRateCapture
 
 final class PixelBufferFrameTests: XCTestCase {

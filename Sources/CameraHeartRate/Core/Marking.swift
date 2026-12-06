@@ -21,15 +21,15 @@ public struct TimeMark: Codable, Equatable {
   }
 }
 
-public struct MarkedSegment<Sample: SignalSample>: PeakedSegment {
-  public var startMs: Double
-  public var endMs: Double
+struct MarkedSegment<Sample: SignalSample>: PeakedSegment {
+  var startMs: Double
+  var endMs: Double
   
-  public var start : TimeMark?
-  public var end : TimeMark?
-  public var peaks : [Sample]
+  var start : TimeMark?
+  var end : TimeMark?
+  var peaks : [Sample]
   
-  public init(startMs: Double, endMs: Double, start: TimeMark?, end: TimeMark?, peaks: [Sample]) {
+  init(startMs: Double, endMs: Double, start: TimeMark?, end: TimeMark?, peaks: [Sample]) {
     self.startMs = startMs
     self.endMs = endMs
     self.start = start
@@ -37,7 +37,7 @@ public struct MarkedSegment<Sample: SignalSample>: PeakedSegment {
     self.peaks = peaks
   }
   
-  public static func concat(_ items: [Self]) -> Self? {
+  static func concat(_ items: [Self]) -> Self? {
     guard let start = items.first else { return nil }
     guard let end = items.last else { return nil }
     let elements = items.flatMap({ $0.peaks })
@@ -49,7 +49,7 @@ public struct MarkedSegment<Sample: SignalSample>: PeakedSegment {
 /// Splits the recording at each `TimeMark`: one segment from the first point to the first mark, one
 /// between each pair of consecutive marks, and one from the last mark to the last point, whether or
 /// not any peaks fall inside. A peak exactly on a mark belongs to the segment ending there.
-public func segmentByTimeMarks<Sample: SignalSample, Peak: SignalSample>(points: [Sample], peaks: [Peak], marks: [TimeMark]) -> [MarkedSegment<Peak>] {
+func segmentByTimeMarks<Sample: SignalSample, Peak: SignalSample>(points: [Sample], peaks: [Peak], marks: [TimeMark]) -> [MarkedSegment<Peak>] {
   guard let startPoint = points.first, let endPoint = points.last else {
     return []
   }
