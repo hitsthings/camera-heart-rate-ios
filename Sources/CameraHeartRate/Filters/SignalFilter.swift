@@ -12,10 +12,10 @@ extension Filter {
     return inputs.map(receive(_:))
   }
   
-  public func apply<P : Publisher, Point: Point2D>(_ subject: P) -> AnyPublisher<P.Output, P.Failure>
-  where P.Output : SourcedPoint2D<Point> {
+  public func apply<P : Publisher, Sample: SignalSample>(_ subject: P) -> AnyPublisher<P.Output, P.Failure>
+  where P.Output : DerivedSample<Sample> {
     return subject.map { p in
-      p.map(y: self.receive(p.y))
+      p.with(value: self.receive(p.value))
     }
     .eraseToAnyPublisher()
   }

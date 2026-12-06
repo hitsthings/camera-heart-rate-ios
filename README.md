@@ -15,7 +15,7 @@ It was extracted from the In8 iOS app, where it runs on-device.
 
 | Area | Types / functions |
 | --- | --- |
-| Signal model | `Point2D`, `SourcedPoint2D`, `PeakAware`, `InterpolationAware`, `FrameInfo`, `ColorStat`, `RGBA` |
+| Signal model | `SignalSample`, `DerivedSample`, `PeakAware`, `InterpolationAware`, `FrameInfo`, `ColorStat`, `RGBA` |
 | Filtering | `ButterworthBandPass` / `ButterworthLowPass` / `ButterworthHighPass`, `LeadingDCRemoval`, `waveletRebuild` (stationary wavelet band limiting; Symlet-4, Haar) |
 | Interpolation | `CubicSplineInterpolator` (natural, incremental), `PointInterpolator`, `Publisher.interpolating(adding:interpolator:)` |
 | Peak detection | `markPeaks` / `markPeaksAndTransform` / `filterPeaks` with a `PeakDetectionStrategy` (sliding-max difference or robust z-score) |
@@ -101,9 +101,9 @@ reduction: `HeartRateSession(source: MySource(), reduce: { image in myColorStat(
 import Combine
 import CameraHeartRate
 
-struct Frame: Point2D, PeakAware, InterpolationAware {
-  let x: Double            // milliseconds since the session started
-  let y: Double            // signal value, e.g. mean red channel
+struct Frame: SignalSample, PeakAware, InterpolationAware {
+  let timeMs: Double       // milliseconds since the session started
+  let value: Double        // signal value, e.g. mean red channel
   var isInterpolated = false
   var isPeak = false
   mutating func setPeak() { isPeak = true }
@@ -111,9 +111,9 @@ struct Frame: Point2D, PeakAware, InterpolationAware {
 
 let fps = 30.0
 // may be fresh, or the one a real-time `interpolating` pipeline already filled
-let interpolator = PointInterpolator(
+let interpolator = SampleInterpolator(
   interpolator: CubicSplineInterpolator(boundary: .natural),
-  create: { x, y in Frame(x: x, y: y, isInterpolated: true) }
+  create: { timeMs, value in Frame(timeMs: timeMs, value: value, isInterpolated: true) }
 )
 
 let summary = summarize(

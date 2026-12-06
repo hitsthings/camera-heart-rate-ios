@@ -38,19 +38,20 @@ public struct ColorStat {
 public struct FrameInfo {
   public let colorStat : ColorStat
 
-  // timestamp relative to the first frame in a session
-  public let ms : Double
+  /// Milliseconds since the session's first frame.
+  public let timeMs : Double
 
-  public init(colorStat: ColorStat, ms: Double) {
+  public init(colorStat: ColorStat, timeMs: Double) {
     self.colorStat = colorStat
-    self.ms = ms
+    self.timeMs = timeMs
   }
 }
 
 public struct DroppedFrameInfo {
-  public let ms : Double
+  /// Milliseconds since the session's first frame.
+  public let timeMs : Double
 
-  public init(ms: Double) {
-    self.ms = ms
+  public init(timeMs: Double) {
+    self.timeMs = timeMs
   }
 }

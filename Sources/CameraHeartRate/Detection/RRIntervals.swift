@@ -3,8 +3,8 @@
 
 import Foundation
 
-public func interval<Point: Point2D>(_ peakA : Point, _ peakB : Point) -> Double {
-  return peakB.ms - peakA.ms
+public func interval<Sample: SignalSample>(_ peakA : Sample, _ peakB : Sample) -> Double {
+  return peakB.timeMs - peakA.timeMs
 }
 public func interval(_ peakAMs : Double, _ peakBMs : Double) -> Double {
   return peakBMs - peakAMs
@@ -12,7 +12,7 @@ public func interval(_ peakAMs : Double, _ peakBMs : Double) -> Double {
 public func intervals<S : Sequence>(_ seqA : S) -> [Double] where S.Element == Double {
   return zip(seqA, seqA.dropFirst()).map({ interval($0, $1) })
 }
-public func intervals<S : Sequence>(_ seqA : S) -> [Double] where S.Element : Point2D {
+public func intervals<S : Sequence>(_ seqA : S) -> [Double] where S.Element : SignalSample {
   return zip(seqA, seqA.dropFirst()).map({ interval($0, $1) })
 }
 
@@ -67,7 +67,7 @@ public struct SegmentIntervals : SignalSegment {
 public func toIntervals<T : PeakedSegment>(segment: T) -> SegmentIntervals {
   return SegmentIntervals(
     startMs:segment.startMs, endMs: segment.endMs,
-    firstPeakMs: segment.peaks.first?.ms, lastPeakMs: segment.peaks.last?.ms,
+    firstPeakMs: segment.peaks.first?.timeMs, lastPeakMs: segment.peaks.last?.timeMs,
     intervals(segment.peaks)
   )
 }

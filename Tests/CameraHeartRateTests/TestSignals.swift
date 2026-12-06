@@ -11,9 +11,9 @@
 import Foundation
 @testable import CameraHeartRate
 
-struct TestPoint : Point2D & PeakAware & InterpolationAware {
-  var x: Double
-  var y: Double
+struct TestPoint : SignalSample & PeakAware & InterpolationAware {
+  var timeMs: Double
+  var value: Double
   var isPeak: Bool
   var isInterpolated: Bool
   
@@ -46,7 +46,7 @@ fileprivate func makeSignal(intervals: [Int], badIndexes: [Int]) throws -> TestS
     let portion = Double(i)/Double(rampPoints)
     let x = Double(frameMs * i)
     let y = lowSignal + range * pow(portion, steepness)
-    return TestPoint(x: x, y: y, isPeak: false, isInterpolated: false, expectedPeak: false)
+    return TestPoint(timeMs: x, value: y, isPeak: false, isInterpolated: false, expectedPeak: false)
   }
   ms += rampPoints * frameMs
   
@@ -61,7 +61,7 @@ fileprivate func makeSignal(intervals: [Int], badIndexes: [Int]) throws -> TestS
       let portion = Double(i)/Double(numIntervalPoints)
       let x = Double(ms + frameMs * i)
       let y = lowSignal + range * pow(2 * abs(0.5 - portion), steepness)
-      return TestPoint(x: x, y: y, isPeak: false, isInterpolated: false, expectedPeak: i == 0)
+      return TestPoint(timeMs: x, value: y, isPeak: false, isInterpolated: false, expectedPeak: i == 0)
     }
     points += intervalPoints
     ms += interval
@@ -73,7 +73,7 @@ fileprivate func makeSignal(intervals: [Int], badIndexes: [Int]) throws -> TestS
     let portion = Double(i)/Double(rampPoints)
     let x = Double(ms + frameMs * i)
     let y = lowSignal + range * pow(1 - portion, steepness)
-    return TestPoint(x: x, y: y, isPeak: false, isInterpolated: false, expectedPeak: i == 0)
+    return TestPoint(timeMs: x, value: y, isPeak: false, isInterpolated: false, expectedPeak: i == 0)
   }
   ms += rampPoints * frameMs
   NSLog("total point count: \(points.count), ms: \(ms)")

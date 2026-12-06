@@ -8,7 +8,7 @@ import Combine
 final class DroppedFrameRangeTests: XCTestCase {
 
   private func ranges(droppedAtMs: [Double], fps: Double) throws -> [DroppedFrameRange] {
-    let frames = droppedAtMs.map(DroppedFrameInfo.init(ms:)).publisher.setFailureType(to: Never.self)
+    let frames = droppedAtMs.map(DroppedFrameInfo.init(timeMs:)).publisher.setFailureType(to: Never.self)
     let result = asRanges(frames, fps: fps).collectBlocking(timeout: .now() + 2)
     return try XCTUnwrap(result?.0, "asRanges timed out")
   }
@@ -19,10 +19,10 @@ final class DroppedFrameRangeTests: XCTestCase {
 
     let first = try XCTUnwrap(out.first)
     XCTAssertEqual(first.count, 2)
-    XCTAssertEqual(first.start, 5.0, accuracy: 1e-9)
-    // last drop at 5033.3 ms + one 33.3 ms frame = 5.0667 s
-    XCTAssertEqual(first.end, (5033.3 + 1000.0 / 30) / 1000, accuracy: 1e-9)
-    XCTAssertEqual(first.duration, 2.0 / 30, accuracy: 1e-3, "two frames' worth of time")
+    XCTAssertEqual(first.startMs, 5000, accuracy: 1e-9)
+    // last drop at 5033.3 ms + one 33.3 ms frame = 5066.7 ms
+    XCTAssertEqual(first.endMs, 5033.3 + 1000.0 / 30, accuracy: 1e-9)
+    XCTAssertEqual(first.durationMs, 2000.0 / 30, accuracy: 1, "two frames' worth of time")
   }
 
   func testSingleDroppedFrameLastsOneFrame() throws {
@@ -30,7 +30,7 @@ final class DroppedFrameRangeTests: XCTestCase {
 
     let first = try XCTUnwrap(out.first)
     XCTAssertEqual(first.count, 1)
-    XCTAssertEqual(first.duration, 1.0 / 60, accuracy: 1e-9)
+    XCTAssertEqual(first.durationMs, 1000.0 / 60, accuracy: 1e-9)
   }
 
   func testTheLastRangeIsReported() throws {
@@ -40,15 +40,15 @@ final class DroppedFrameRangeTests: XCTestCase {
 
     let two = try ranges(droppedAtMs: [5000, 5033.3, 8000], fps: 30)
     XCTAssertEqual(two.map(\.count), [2, 1])
-    XCTAssertEqual(two[1].start, 8.0, accuracy: 1e-9)
+    XCTAssertEqual(two[1].startMs, 8000, accuracy: 1e-9)
   }
 
   func testRangesCanBeSubscribedTwice() throws {
     try skipKnownBug("asRanges keeps its batching state across subscriptions")
-    let frames = [5000, 5033.3, 8000].map(DroppedFrameInfo.init(ms:)).publisher.setFailureType(to: Never.self)
+    let frames = [5000, 5033.3, 8000].map(DroppedFrameInfo.init(timeMs:)).publisher.setFailureType(to: Never.self)
     let publisher = asRanges(frames, fps: 30)
     let first = try XCTUnwrap(publisher.collectBlocking(timeout: .now() + 2)?.0)
     let second = try XCTUnwrap(publisher.collectBlocking(timeout: .now() + 2)?.0)
-    XCTAssertEqual(first.map(\.start), second.map(\.start))
+    XCTAssertEqual(first.map(\.startMs), second.map(\.startMs))
   }
 }

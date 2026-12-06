@@ -7,6 +7,18 @@ contain breaking API changes.
 
 ## [Unreleased]
 
+### Changed
+- Signal samples are named for what they hold: `Point2D` is now `SignalSample` with `timeMs` and
+  `value` (was `x` and `y`, plus the `ms` and `signal` aliases, which are gone).
+  `SourcedPoint2D` is now `DerivedSample`, whose `map(x:y:)` is `with(timeMs:value:)`;
+  `PointInterpolator` is `SampleInterpolator`, `PeakAwarePoint` is `PeakAwareSample`, and
+  `toVariables()` is `timesAndValues()`, returning `(timesMs:, values:)`.
+- Every time in the API carries its unit in its name: `SignalPoint.timeMs`, `Beat.timeMs`,
+  `TimeMark.timeMs`, `FrameInfo.timeMs`, `DroppedFrameInfo.timeMs` (were `ms`), and
+  `HeartRateSession.mark(_:atTimeMs:)`.
+- `DroppedFrameRange` holds `startMs`, `endMs` and `durationMs` in milliseconds, like the rest of the
+  API (it held unlabelled seconds). The summary's JSON still reports `start` and `end` in seconds.
+
 ### Added
 - Frame capture, extracted from the In8 app and made abstract:
   - `HeartRateSession` runs the whole pipeline from frames to beats: real-time `signal`, `beats`

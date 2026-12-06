@@ -8,11 +8,11 @@ import Combine
 final class InterpolationTests: XCTestCase {
 
   private func points(_ n: Int) -> [TestPoint] {
-    (0..<n).map { TestPoint(x: Double($0) * 100, y: sin(Double($0)), isPeak: false, isInterpolated: false, expectedPeak: nil) }
+    (0..<n).map { TestPoint(timeMs: Double($0) * 100, value: sin(Double($0)), isPeak: false, isInterpolated: false, expectedPeak: nil) }
   }
 
   private func interpolated(_ input: [TestPoint], adding: Int,
-                            interpolator: PointInterpolator<TestPoint, CubicSplineInterpolator> = freshInterpolator()) -> [TestPoint] {
+                            interpolator: SampleInterpolator<TestPoint, CubicSplineInterpolator> = freshInterpolator()) -> [TestPoint] {
     collectSync(input.publisher.interpolating(adding: adding, interpolator: interpolator))
   }
 
@@ -20,7 +20,7 @@ final class InterpolationTests: XCTestCase {
     try skipKnownBug("interpolating(adding: 0) builds the range 0..<-1 and traps")
     let input = points(10)
     // the stream ends on a real point and drops the last two (they have no look-ahead)
-    XCTAssertEqual(interpolated(input, adding: 0).map(\.x), input.prefix(8).map(\.x))
+    XCTAssertEqual(interpolated(input, adding: 0).map(\.timeMs), input.prefix(8).map(\.timeMs))
   }
 
   func testShortStreamsDoNotCrash() throws {
@@ -28,7 +28,7 @@ final class InterpolationTests: XCTestCase {
     XCTAssertEqual(interpolated(points(0), adding: 1).count, 0)
     XCTAssertEqual(interpolated(points(1), adding: 1).count, 0)
     XCTAssertEqual(interpolated(points(2), adding: 1).count, 0)
-    XCTAssertEqual(interpolated(points(3), adding: 1).map(\.x), [0])
+    XCTAssertEqual(interpolated(points(3), adding: 1).map(\.timeMs), [0])
   }
 
   func testSplineIgnoresRepeatedAndBackwardsTimestamps() throws {
@@ -50,10 +50,10 @@ final class InterpolationTests: XCTestCase {
     let publisher = points(40).publisher.interpolating(adding: 1, interpolator: freshInterpolator())
     let first = collectSync(publisher)
     let second = collectSync(publisher)
-    XCTAssertEqual(first.map(\.x), second.map(\.x))
+    XCTAssertEqual(first.map(\.timeMs), second.map(\.timeMs))
     for (a, b) in zip(first, second) {
-      XCTAssertFalse(b.y.isNaN)
-      XCTAssertEqual(a.y, b.y, accuracy: 0.05)
+      XCTAssertFalse(b.value.isNaN)
+      XCTAssertEqual(a.value, b.value, accuracy: 0.05)
     }
   }
 }

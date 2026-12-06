@@ -7,10 +7,10 @@ import Foundation
 ///
 /// `interpolator` may be fresh or may already hold some or all of `points` (for example from a
 /// real-time `interpolating` pipeline): every point is sent to it, and points it already has are ignored.
-public func summarize<Point: Point2D & PeakAware & InterpolationAware, I: Interpolator>(
-  _ points: [Point], dropped: [DroppedFrameRange], marks: [TimeMark],
+public func summarize<Sample: SignalSample & PeakAware & InterpolationAware, I: Interpolator>(
+  _ points: [Sample], dropped: [DroppedFrameRange], marks: [TimeMark],
   FPS: Double,
-  interpolator: PointInterpolator<Point, I>, adding: Int, includeRawData: Bool,
+  interpolator: SampleInterpolator<Sample, I>, adding: Int, includeRawData: Bool,
   getStrategy: (Double) -> PeakDetectionStrategy = getBestStrategy(samplingHz:)
 ) -> NSDictionary {
   NSLog("postProcessing started, length: \(points.count)")
@@ -19,9 +19,9 @@ public func summarize<Point: Point2D & PeakAware & InterpolationAware, I: Interp
   let minIntervalFrames = Int(effectiveFPS * (minimumHeartBeatDurationMs / 1000.0))
   let maxIntervalFrames = Int(effectiveFPS * (maximumHeartBeatDurationMs / 1000.0))
   
-  let realAndInterpolated : [Point] = points.interpolate(adding: adding, interpolator: interpolator)
+  let realAndInterpolated : [Sample] = points.interpolate(adding: adding, interpolator: interpolator)
   NSLog("interpolating completed, length: \(realAndInterpolated.count)")
-  let peaks : [SourcedPoint2D<Point>]
+  let peaks : [DerivedSample<Sample>]
   let rawData : [NSDictionary]
   
   
@@ -34,8 +34,8 @@ public func summarize<Point: Point2D & PeakAware & InterpolationAware, I: Interp
     peaks = tagged.filter({ $0.isPeak })
     rawData = tagged.map({
       [
-        "ms": $0.ms,
-        "signal": $0.signal,
+        "ms": $0.timeMs,
+        "signal": $0.value,
         "peak": $0.isPeak,
         "interpolated": $0.isInterpolated
       ]
@@ -51,7 +51,7 @@ public func summarize<Point: Point2D & PeakAware & InterpolationAware, I: Interp
   let segmented = segmentByTimeMarks(points: points, peaks: peaks, marks: marks)
   NSLog("segmenting completed, length: \(segmented.count)")
   let processedSegments = segmented.map({
-    (segment : MarkedSegment<SourcedPoint2D<Point>>) -> (MarkedSegment<SourcedPoint2D<Point>>, NSDictionary?) in
+    (segment : MarkedSegment<DerivedSample<Sample>>) -> (MarkedSegment<DerivedSample<Sample>>, NSDictionary?) in
     let intervals = toIntervals(segment: segment)
     let qualityInfo = determineSegmentQuality(intervals)
     let stats = toStats(qualityInfo)

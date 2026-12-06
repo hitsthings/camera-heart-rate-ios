@@ -72,12 +72,12 @@ final class MathHelperTests: XCTestCase {
 
   func testFiltersApplyToTheValuesOfAPointStream() {
     let points = [10.0, 12, 9].enumerated().map {
-      SourcedPoint2D(source: TestPoint(x: Double($0.offset), y: $0.element, isPeak: false, isInterpolated: false, expectedPeak: nil))
+      DerivedSample(source: TestPoint(timeMs: Double($0.offset), value: $0.element, isPeak: false, isInterpolated: false, expectedPeak: nil))
     }
     let filtered = collectSync(LeadingDCRemoval().apply(points.publisher))
-    XCTAssertEqual(filtered.map(\.y), [0, 2, -1])
-    XCTAssertEqual(filtered.map(\.x), [0, 1, 2])
-    XCTAssertEqual(filtered.map(\.source.y), [10, 12, 9])
+    XCTAssertEqual(filtered.map(\.value), [0, 2, -1])
+    XCTAssertEqual(filtered.map(\.timeMs), [0, 1, 2])
+    XCTAssertEqual(filtered.map(\.source.value), [10, 12, 9])
   }
 
   // MARK: percentiles

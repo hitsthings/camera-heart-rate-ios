@@ -84,8 +84,8 @@ fileprivate func approximationKernels(_ wavelet: Wavelet, maxLevel: Int) -> [Ker
 /// point and the output stays aligned with it. The sum of the details from level `a` through `b` is
 /// the level `a-1` approximation minus the level `b` approximation, so the whole operation is a
 /// single linear-phase-ish FIR filter. The signal is extended by repeating its first and last values.
-public func waveletRebuild<T: Point2D, E, P: Publisher>(_ subject: P, wavelet: Wavelet = symlet4, _ levelsOfInterest: ClosedRange<Int> = 3...3) -> AnyPublisher<SourcedPoint2D<T>, E>
-where E == P.Failure, P.Output == SourcedPoint2D<T> {
+public func waveletRebuild<T: SignalSample, E, P: Publisher>(_ subject: P, wavelet: Wavelet = symlet4, _ levelsOfInterest: ClosedRange<Int> = 3...3) -> AnyPublisher<DerivedSample<T>, E>
+where E == P.Failure, P.Output == DerivedSample<T> {
   let minLevel = max(1, levelsOfInterest.lowerBound)
   let maxLevel = max(minLevel, levelsOfInterest.upperBound)
   let approximations = approximationKernels(wavelet, maxLevel: maxLevel)
@@ -98,13 +98,13 @@ where E == P.Failure, P.Output == SourcedPoint2D<T> {
   let after = max(0, taps.last?.key ?? 0)
 
   return centeredWindows(subject, before: before, after: after)
-    .map { (window: [SourcedPoint2D<T>], center: Int) -> SourcedPoint2D<T> in
+    .map { (window: [DerivedSample<T>], center: Int) -> DerivedSample<T> in
       var y = 0.0
       for (offset, w) in taps {
         let i = min(max(center + offset, 0), window.count - 1)
-        y += w * window[i].y
+        y += w * window[i].value
       }
-      return window[center].map(y: y)
+      return window[center].with(value: y)
     }
     .eraseToAnyPublisher()
 }
