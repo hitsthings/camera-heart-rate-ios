@@ -89,6 +89,10 @@ public class CubicSplineInterpolator {
   }
   
   private func forwardPropagate(_ x: Input, _ y: Output) {
+    // The spline needs strictly increasing x. Ignore repeated or out-of-order points (and
+    // non-finite values) rather than letting a zero or negative step turn every coefficient NaN.
+    guard x.isFinite && y.isFinite else { return }
+    if lastIndex >= 0 && x <= xs[lastIndex] { return }
     lastIndex += 1
     nextBackfillIndex = lastIndex
     ensureCapacity()
@@ -236,7 +240,10 @@ extension CubicSplineInterpolator : Interpolator {
 
 extension Publisher {
   
-  // returns real and interpolated points together. The very first frame is dropped for simplicity, as are the last two.
+  /// Returns real and interpolated points together: each real point followed by `addedPoints`
+  /// interpolated ones. The last two real points are dropped (they have no look-ahead), so the
+  /// stream ends on a real point. Every point is also sent to `interpolator`; points it has
+  /// already seen are ignored, so one interpolator can be shared across subscriptions.
   public func interpolating<Element : Point2D, I:Interpolator, E>(adding addedPoints: Int, interpolator: PointInterpolator<Element, I>) -> AnyPublisher<Element, E>
   where Failure == E, Output == Element, I.Input == Double, I.Output == Double {
     //let windowed : AnyPublisher<(In?, In?, In?, In?), E> = windowing4(self)
@@ -247,7 +254,7 @@ extension Publisher {
           if (ps.0 != nil) {
             let diff = ps.1!.x - ps.0!.x
             let interval = diff/Double(addedPoints + 1)
-            let interpolatedPoints : [Element] = (1...(addedPoints)).map({ fraction in ps.0!.x + Double(fraction)*interval })
+            let interpolatedPoints : [Element] = (0..<Swift.max(0, addedPoints)).map({ i in ps.0!.x + Double(i + 1)*interval })
               .map(interpolator.interpolate(_:))
             return (
               [ ps.0! ] + interpolatedPoints
@@ -256,9 +263,9 @@ extension Publisher {
             .setFailureType(to: E.self)
             .eraseToAnyPublisher()
           }
-        } else if ps.2 != nil { // if we've reached the end (and only just did so - we still have 3 unpublished points)
+        } else if ps.2 != nil, let first = ps.0 { // if we've reached the end (and only just did so - we still have 3 unpublished points)
           // then publish the point right after the last interpolated value, so we end on a real point.
-          return Just(ps.0!)
+          return Just(first)
             .setFailureType(to: E.self)
             .eraseToAnyPublisher()
         }

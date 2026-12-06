@@ -3,6 +3,10 @@
 
 import Foundation
 
+/// Summarizes a finished session: peaks, RR intervals and their statistics per `TimeMark` segment.
+///
+/// `interpolator` may be fresh or may already hold some or all of `points` (for example from a
+/// real-time `interpolating` pipeline): every point is sent to it, and points it already has are ignored.
 public func summarize<Point: Point2D & PeakAware & InterpolationAware, I: Interpolator>(
   _ points: [Point], dropped: [DroppedFrameRange], marks: [TimeMark],
   FPS: Double,
@@ -15,7 +19,7 @@ public func summarize<Point: Point2D & PeakAware & InterpolationAware, I: Interp
   let minIntervalFrames = Int(effectiveFPS * (minimumHeartBeatDurationMs / 1000.0))
   let maxIntervalFrames = Int(effectiveFPS * (maximumHeartBeatDurationMs / 1000.0))
   
-  let realAndInterpolated : [Point] = points.interpolate(adding: adding, prepopulatedInterpolator: interpolator)
+  let realAndInterpolated : [Point] = points.interpolate(adding: adding, interpolator: interpolator)
   NSLog("interpolating completed, length: \(realAndInterpolated.count)")
   let peaks : [SourcedPoint2D<Point>]
   let rawData : [NSDictionary]
@@ -74,16 +78,17 @@ public func summarize<Point: Point2D & PeakAware & InterpolationAware, I: Interp
 
 
 fileprivate func toStats(_ qualityInfo : QualityInfo) -> NSDictionary {
-  if qualityInfo.processedIntervals.isEmpty {
+  // no good intervals: report zeros rather than 0/0 = NaN, which is not valid JSON
+  if qualityInfo.processedIntervals.isEmpty || qualityInfo.goodCount == 0 {
     return [
-      "count": 0,
-      "mean": 0,
+      "count": qualityInfo.processedIntervals.count,
+      "mean": 0.0,
       "dirtyMedian": qualityInfo.decentMedian,
       "dirtyP10": qualityInfo.decentP10,
       "dirtyP90": qualityInfo.decentP90,
       "quality": qualityInfo.quality,
-      "rmssd": 0,
-      "bpm": 0
+      "rmssd": 0.0,
+      "bpm": 0.0
     ]
   }
   let processedIntervals = qualityInfo.processedIntervals

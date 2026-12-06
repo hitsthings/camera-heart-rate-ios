@@ -16,7 +16,7 @@ It was extracted from the In8 iOS app, where it runs on-device.
 | Area | Types / functions |
 | --- | --- |
 | Signal model | `Point2D`, `SourcedPoint2D`, `PeakAware`, `InterpolationAware`, `FrameInfo`, `ColorStat`, `RGBA` |
-| Filtering | `LeadingDCRemoval`, `waveletRebuild` (Symlet-4, Haar) |
+| Filtering | `ButterworthBandPass` / `ButterworthLowPass` / `ButterworthHighPass`, `LeadingDCRemoval`, `waveletRebuild` (stationary wavelet band limiting; Symlet-4, Haar) |
 | Interpolation | `CubicSplineInterpolator` (natural, incremental), `PointInterpolator`, `Publisher.interpolating(adding:interpolator:)` |
 | Peak detection | `markPeaks` / `markPeaksAndTransform` / `filterPeaks` with a `PeakDetectionStrategy` (sliding-max difference or robust z-score) |
 | Beat analysis | `SegmentIntervals`, `determineSegmentQuality`, `RunningApproximatePercentiles` |
@@ -60,11 +60,11 @@ struct Frame: Point2D, PeakAware, InterpolationAware {
 }
 
 let fps = 30.0
+// may be fresh, or the one a real-time `interpolating` pipeline already filled
 let interpolator = PointInterpolator(
   interpolator: CubicSplineInterpolator(boundary: .natural),
   create: { x, y in Frame(x: x, y: y, isInterpolated: true) }
 )
-frames.forEach(interpolator.send)
 
 let summary = summarize(
   frames, dropped: [], marks: [],
@@ -74,7 +74,10 @@ let summary = summarize(
 ```
 
 See [`Tests/CameraHeartRateTests/PublicAPITests.swift`](Tests/CameraHeartRateTests/PublicAPITests.swift)
-for a complete real-time pipeline.
+for a complete real-time pipeline. Share the peak-marked signal (`.share()`) when more than one
+subscriber uses it, such as a display and `realTimeQuality`: each subscription to a pipeline
+publisher runs the whole pipeline again. `realTimeQuality` delivers on the queue its inputs arrive
+on; add `.receive(on: DispatchQueue.main)` before updating UI.
 
 ## Development
 

@@ -45,45 +45,30 @@ public struct MarkedSegment<Point: Point2D>: PeakedSegment {
 }
 
 
+/// Splits the recording at each `TimeMark`: one segment from the first point to the first mark, one
+/// between each pair of consecutive marks, and one from the last mark to the last point, whether or
+/// not any peaks fall inside. A peak exactly on a mark belongs to the segment ending there.
 public func segmentByTimeMarks<Point: Point2D, Peak: Point2D>(points: [Point], peaks: [Peak], marks: [TimeMark]) -> [MarkedSegment<Peak>] {
-  guard let startPoint = points.first else {
-    return []
-  }
-  guard let endPoint = points.last else {
+  guard let startPoint = points.first, let endPoint = points.last else {
     return []
   }
   let startMs = startPoint.x
   let endMs = endPoint.x
-  if (peaks.isEmpty || marks.isEmpty) {
-    return [MarkedSegment(startMs: startMs, endMs: endMs, start: nil, end: nil, peaks: peaks)]
-  }
   let m = marks.sorted(by: { $0.ms < $1.ms })
-  var markI : Int = 0
-  var pendingData = [Peak]()
+
   var segments = [MarkedSegment<Peak>]()
-  for d in peaks {
-    while markI < m.count && m[markI].ms < d.x {
-      let thisMark = m[markI]
-      if markI == 0 {
-        segments.append(MarkedSegment(startMs: startMs, endMs: thisMark.ms, start: nil, end: thisMark, peaks: pendingData))
-      } else {
-        let prevMark = m[markI-1]
-        segments.append(MarkedSegment(startMs: prevMark.ms, endMs: thisMark.ms, start: prevMark, end: thisMark, peaks: pendingData))
-      }
-      pendingData = [Peak]()
-      markI += 1
+  var remaining = peaks[...]
+  for i in 0...m.count {
+    let start = i > 0 ? m[i - 1] : nil
+    let end = i < m.count ? m[i] : nil
+    let segmentEnd = end?.ms ?? endMs
+    var segmentPeaks = [Peak]()
+    // the last segment takes every remaining peak
+    while let peak = remaining.first, end == nil || peak.x <= segmentEnd {
+      segmentPeaks.append(peak)
+      remaining = remaining.dropFirst()
     }
-    pendingData.append(d)
-  }
-  if (pendingData.count > 0) {
-    NSLog("last data \(String(describing: pendingData.last))")
-    let thisMark = markI < m.count ? m[markI] : nil
-    if markI == 0 {
-      segments.append(MarkedSegment(startMs: startMs, endMs: endMs, start: nil, end: thisMark, peaks: pendingData))
-    } else {
-      let prevMark = m[markI-1]
-      segments.append(MarkedSegment(startMs: prevMark.ms, endMs: endMs, start: prevMark, end: thisMark, peaks: pendingData))
-    }
+    segments.append(MarkedSegment(startMs: start?.ms ?? startMs, endMs: segmentEnd, start: start, end: end, peaks: segmentPeaks))
   }
   return segments
 }

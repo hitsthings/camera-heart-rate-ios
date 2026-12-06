@@ -34,65 +34,78 @@ public enum DetectorSuggestion : Int , RawRepresentable, CustomDebugStringConver
   public var debugDescription: String { get { rawValue } }
 }
 
+/// Rolling signal quality (0–1) every 2 s, paired with the most common finger-placement suggestion of
+/// the latest second of frames.
+///
+/// Values are delivered on whatever queue the inputs are; use `receive(on:)` to move them (for
+/// example to the main queue for UI). Each subscription keeps its own statistics.
 public func realTimeQuality<Element : PeakAwarePoint, E>(
     signal: AnyPublisher<Element, E>, signalFPS: Double,
     frameInfo: AnyPublisher<FrameInfo, E>, frameInfoFPS: Double
 ) -> AnyPublisher<(DetectorSuggestion, Double), E> {
-  
-  let runningStats = RunningIntervalStats(
-    min: Int(minimumHeartBeatDurationMs),
-    max: Int(maximumHeartBeatDurationMs),
-    // 33ms error margin seems fine - less than one frame.
-    // With 2307ms max and 500ms min, we get 55 buckets, so we'll get within 2% of the actual percentile
-    errorMargin: 33
-  )
-  
-  let chunkSize = Int(2 * signalFPS) // collect chunks of 2s so that we can make a new reading every 2s
-  let chunksToProcess = 3 // calculate quality across last 3 chunks (aka 6s) for more reliability
-  let intervalSegments : AnyPublisher<SegmentIntervals, E> = signal
-    .collect(chunkSize)
-    .compactMap({ chunk in
-      // ignore the last chunk since we don't need real-time info at the end of the stream.
-      if chunk.count < chunkSize { return nil }
-      guard let segment = toSegment(points:chunk) else { return nil }
-      let intervalSegment = toIntervals(segment: toPeaks(segment: segment))
-      runningStats.send(intervalSegment)
-      return intervalSegment
-    })
-    .eraseToAnyPublisher()
-  let qualityWindows : AnyPublisher<Double, E> =
-    windowing(publisher:intervalSegments, size:chunksToProcess)
-    .compactMap {
-      guard let stats = runningStats.getStats() else {
-        // no peaks were in the sane range :(
-        return nil
-      }
-      guard let segment = $0.join() else { fatalError("Empty interval segment") }
-      return determineSegmentQuality(segment, median: stats.median, p10: stats.p10, p90: stats.p90).quality
-    }
-    .eraseToAnyPublisher()
-  
-  let suggestionChunkSize = Int(frameInfoFPS) // new reading every second
-  let suggestions = frameInfo
-    .map({ detectorSuggestion(for: $0.colorStat) })
-    .collect(suggestionChunkSize)
-    .compactMap({ frameSuggestions -> DetectorSuggestion? in
-      if frameSuggestions.count < suggestionChunkSize { // don't process last one
-        return nil
-      }
-      var counts : [DetectorSuggestion:Int] = [:]
-      for frameSuggestion in frameSuggestions {
-        counts[frameSuggestion] = (counts[frameSuggestion] ?? 0) + 1
-      }
-      let max = counts.max(by: { $0.1 >= $1.1 })!.0
-      return max
-    })
-    .eraseToAnyPublisher()
+  Deferred { () -> AnyPublisher<(DetectorSuggestion, Double), E> in
+    let runningStats = RunningIntervalStats(
+      min: Int(minimumHeartBeatDurationMs),
+      max: Int(maximumHeartBeatDurationMs),
+      // 33ms error margin seems fine - less than one frame.
+      // With 2307ms max and 272ms min, we get 62 buckets, so we'll get within ~2% of the actual percentile
+      errorMargin: 33
+    )
 
-  
-  let latestQualityStatus = suggestions.combineLatest(qualityWindows).throttle(for: 1, scheduler: DispatchQueue.main, latest: true)
-  
-  return latestQualityStatus.eraseToAnyPublisher()
+    let chunkSize = max(1, Int(2 * signalFPS)) // collect chunks of 2s so that we can make a new reading every 2s
+    let chunksToProcess = 3 // calculate quality across last 3 chunks (aka 6s) for more reliability
+    let intervalSegments : AnyPublisher<SegmentIntervals, E> = signal
+      .collect(chunkSize)
+      .compactMap({ chunk in
+        // ignore the last chunk since we don't need real-time info at the end of the stream.
+        if chunk.count < chunkSize { return nil }
+        guard let segment = toSegment(points:chunk) else { return nil }
+        let intervalSegment = toIntervals(segment: toPeaks(segment: segment))
+        runningStats.send(intervalSegment)
+        return intervalSegment
+      })
+      .eraseToAnyPublisher()
+    let qualityWindows : AnyPublisher<Double, E> =
+      windowing(publisher:intervalSegments, size:chunksToProcess)
+      .compactMap {
+        guard let stats = runningStats.getStats() else {
+          // no peaks were in the sane range :(
+          return nil
+        }
+        guard let segment = $0.join() else { return nil }
+        return determineSegmentQuality(segment, median: stats.median, p10: stats.p10, p90: stats.p90).quality
+      }
+      .eraseToAnyPublisher()
+
+    let suggestionChunkSize = max(1, Int(frameInfoFPS)) // new reading every second
+    let suggestions = frameInfo
+      .map({ detectorSuggestion(for: $0.colorStat) })
+      .collect(suggestionChunkSize)
+      .compactMap({ frameSuggestions -> DetectorSuggestion? in
+        if frameSuggestions.count < suggestionChunkSize { // don't process last one
+          return nil
+        }
+        return mostCommonSuggestion(frameSuggestions)
+      })
+      .eraseToAnyPublisher()
+
+    return suggestions.combineLatest(qualityWindows).eraseToAnyPublisher()
+  }
+  .eraseToAnyPublisher()
+}
+
+/// Ties go to the earlier suggestion in this list, so an evenly split second gives no hint.
+fileprivate let suggestionPriority : [DetectorSuggestion] = [.none, .coverWholeCamera, .pressLighter, .pressHarder]
+
+/// The most frequent suggestion; ties are broken by `suggestionPriority`.
+func mostCommonSuggestion(_ suggestions: [DetectorSuggestion]) -> DetectorSuggestion? {
+  if suggestions.isEmpty { return nil }
+  var counts : [DetectorSuggestion:Int] = [:]
+  for suggestion in suggestions {
+    counts[suggestion, default: 0] += 1
+  }
+  // `max(by:)` keeps the first of equal elements, so priority order breaks ties
+  return suggestionPriority.max(by: { counts[$0, default: 0] < counts[$1, default: 0] })
 }
 
 /// `ColorStat.rgb` channels are 0.0–1.0 averages; the min/max fields are raw 0–255 pixel values.
@@ -102,12 +115,15 @@ fileprivate let noRedMaxPixel: UInt8 = 200
 
 /// Suggests how the user should adjust their finger, based on a single frame's colour statistics.
 func detectorSuggestion(for colorStat: ColorStat) -> DetectorSuggestion {
-  let brightnessRange = colorStat.maxV - colorStat.minV
+  // Widened to Int: an inverted range (min > max, e.g. stats over an empty region) counts as 0
+  // instead of trapping on UInt8 underflow.
+  func range(_ min: UInt8, _ max: UInt8) -> Int { Swift.max(0, Int(max) - Int(min)) }
+  let brightnessRange = range(colorStat.minV, colorStat.maxV)
   // at least two colors have larger variance than brightness does
   let highVarianceHue = (
-    (colorStat.maxR - colorStat.minR > brightnessRange ? 1 : 0) +
-    (colorStat.maxG - colorStat.minG > brightnessRange ? 1 : 0) +
-    (colorStat.maxB - colorStat.minB > brightnessRange ? 1 : 0)
+    (range(colorStat.minR, colorStat.maxR) > brightnessRange ? 1 : 0) +
+    (range(colorStat.minG, colorStat.maxG) > brightnessRange ? 1 : 0) +
+    (range(colorStat.minB, colorStat.maxB) > brightnessRange ? 1 : 0)
   ) >= 2
 
   // all colors nearish to white (allowing for non-white areas around the edges)
@@ -203,13 +219,13 @@ public func determineSegmentQuality(_ segment : SegmentIntervals, median: Double
   // if one is 1/10th larger than median and the next is 1/10th smaller, consider it bad.
   // rationale: if they're both near the median, they're probably fine.
   let medianDiffSoftLimitMs : Double = median / 10
-  // and one is this much smaller than p10 and next is this much bigger than p10
+  // and one is this much smaller than p10 and next is this much bigger than p90
   // rationale: if p10 is very far from p90, it means there is a lot of variance. In that case, we don't want to lose peaks
   // that are real and just at the edge of the range.
   let p10DiffSoftLimitMs = (p90 - p10) / 10
   
   let smallSideLimit = min(median - medianDiffSoftLimitMs, p10 - p10DiffSoftLimitMs)
-  let bigSideLimit = max(median + medianDiffSoftLimitMs, p10 + p10DiffSoftLimitMs)
+  let bigSideLimit = max(median + medianDiffSoftLimitMs, p90 + p10DiffSoftLimitMs)
   
   #if DEBUG
   NSLog("\n" +
@@ -363,17 +379,14 @@ fileprivate let CUTOFF_MS = 1000.0
 
 public func asRanges<P: Publisher, E>(_ frames : P, fps: Double) -> AnyPublisher<DroppedFrameRange, E>
 where P.Output == DroppedFrameInfo, P.Failure == E {
-  var lastDroppedMs : Double = 0
-  return frames
-    .map({
-      NSLog("dropped frame")
-      return $0
-    })
-    .collect(until: {
+  return Deferred { () -> BatchingPublisher<DroppedFrameInfo, E> in
+    var lastDroppedMs : Double = 0
+    return frames.collect(until: {
       let diff = $0.ms - lastDroppedMs
       lastDroppedMs = $0.ms
       return diff > CUTOFF_MS
     })
+  }
     .compactMap({ (batch : [DroppedFrameInfo]) -> DroppedFrameRange? in
       if batch.isEmpty {
         return nil

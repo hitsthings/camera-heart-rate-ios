@@ -6,7 +6,7 @@ import XCTest
 /// `main` has bugs that a full code review found; their fixes live on a separate branch. The tests
 /// that pin those bugs down are written against the correct behaviour and skipped here. Once the
 /// fixes are merged, set this to `false`: every skipped test then runs and must pass.
-let mainHasKnownBugs = true
+let mainHasKnownBugs = false
 
 /// Skips the rest of the current test because it exercises a known bug on `main`.
 ///

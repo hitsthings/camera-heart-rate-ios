@@ -4,10 +4,16 @@
 import Foundation
 import Combine
 
+/// Re-emits every element of `p`, each one only after `n - 1` later elements have arrived
+/// (the tail is released when `p` finishes).
 public func delayBy<T, E, P : Publisher>(by n: Int, _ p: P) -> AnyPublisher<T, E>
 where T == P.Output, E == P.Failure{
-  return (p as! AnyPublisher<T?, E>)
-    .append(Array.init(repeating: nil, count: n))
+  if n <= 1 {
+    return p.eraseToAnyPublisher()
+  }
+  return p
+    .map { Optional($0) }
+    .append([T?](repeating: nil, count: n))
     .scan([] as [T?], {
       var ts = $0.suffix(n-1)
       ts.append($1)
@@ -22,25 +28,31 @@ where T == P.Output, E == P.Failure{
     .eraseToAnyPublisher()
 }
 
+/// Sliding windows of up to `size` elements: growing windows while the stream starts, full
+/// windows while it runs, and shrinking windows after it finishes.
 public func windowing<T, E, P : Publisher>(publisher : P, maxSize size: Int) -> AnyPublisher<[T], E>
   where T == P.Output, E == P.Failure {
-  var last : [T]? = nil
-  return publisher
-    .map({ p in [p] as [T] })
-    .scan([T]()) {
-      if ($0.count != size) {
-        return $0 + $1
+  return Deferred { () -> AnyPublisher<[T], E> in
+    var last : [T]? = nil
+    return publisher
+      .map({ p in [p] as [T] })
+      .scan([T]()) {
+        if ($0.count != size) {
+          return $0 + $1
+        }
+
+        var t = $0.dropFirst()
+        t.append($1[0])
+        return [T](t)
       }
-      
-      var t = $0.dropFirst()
-      t.append($1[0])
-      return [T](t)
-    }
-    .append([])
-    .flatMap({ (ts : [T]) -> AnyPublisher<[T], E> in
-      if ts.count == 0 {
-        if last != nil { // publish the subparts of the real last array
-          var real : ArraySlice<T> = last!.dropLast(0)
+      .append([])
+      .flatMap({ (ts : [T]) -> AnyPublisher<[T], E> in
+        if ts.count == 0 {
+          guard let last = last else {
+            return Empty<[T], E>().eraseToAnyPublisher()
+          }
+          // the tails of the last window, after the window itself (already published)
+          var real : ArraySlice<T> = last.dropFirst()
           var outs : [[T]] = []
           while(real.count > 0) {
             outs.append([T](real))
@@ -48,18 +60,54 @@ public func windowing<T, E, P : Publisher>(publisher : P, maxSize size: Int) -> 
           }
           return outs.publisher.setFailureType(to: E.self).eraseToAnyPublisher()
         }
-        return Empty<[T], E>().eraseToAnyPublisher()
-      }
-      last = ts
-      return Just(ts).setFailureType(to: E.self).eraseToAnyPublisher()
-    })
-    .eraseToAnyPublisher()
+        last = ts
+        return Just(ts).setFailureType(to: E.self).eraseToAnyPublisher()
+      })
+      .eraseToAnyPublisher()
+  }
+  .eraseToAnyPublisher()
 }
 public func windowing<T, E, P : Publisher>(publisher : P, size: Int) -> AnyPublisher<[T], E>
   where T == P.Output, E == P.Failure {
   return windowing(publisher: publisher, maxSize: size)
     .compactMap({ return $0.count == size ? $0 : nil })
     .eraseToAnyPublisher()
+}
+
+/// One window per element of `publisher`, in order: the element together with up to `before`
+/// elements preceding it and up to `after` following it. Windows are clipped at the ends of the
+/// stream, so every element is emitted exactly once; `center` is the element's index in `window`.
+func centeredWindows<T, E, P : Publisher>(_ publisher: P, before: Int, after: Int) -> AnyPublisher<(window: [T], center: Int), E>
+  where T == P.Output, E == P.Failure {
+  let before = max(0, before), after = max(0, after)
+  return Deferred { () -> AnyPublisher<(window: [T], center: Int), E> in
+    var buffer = [T]()
+    var next = 0 // index in `buffer` of the next element to emit
+    func ready(finished: Bool) -> [(window: [T], center: Int)] {
+      var out = [(window: [T], center: Int)]()
+      while next < buffer.count && (finished || buffer.count - 1 - next >= after) {
+        let lo = max(0, next - before)
+        let hi = min(buffer.count - 1, next + after)
+        out.append((window: Array(buffer[lo...hi]), center: next - lo))
+        next += 1
+        let stale = next - before
+        if stale > 0 {
+          buffer.removeFirst(stale)
+          next -= stale
+        }
+      }
+      return out
+    }
+    return publisher
+      .map { (element: T) -> [(window: [T], center: Int)] in
+        buffer.append(element)
+        return ready(finished: false)
+      }
+      .append(Deferred { Just(ready(finished: true)).setFailureType(to: E.self) })
+      .flatMap(maxPublishers: .unlimited) { Publishers.Sequence<[(window: [T], center: Int)], E>(sequence: $0) }
+      .eraseToAnyPublisher()
+  }
+  .eraseToAnyPublisher()
 }
 
 public func windowing2<T, E, P : Publisher>(_ p: P) -> AnyPublisher<(T?, T?), E>
