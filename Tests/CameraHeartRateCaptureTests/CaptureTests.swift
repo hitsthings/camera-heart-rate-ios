@@ -135,14 +135,13 @@ final class VideoFileFrameSourceTests: XCTestCase {
 
   func testAVideoOfAPulseGivesItsHeartRate() throws {
     let session = try HeartRateSession.video(url: pulsingVideo())
-    var summary: NSDictionary?
+    var summary: SessionSummary?
     let done = expectation(description: "summary")
     let c = session.summary.sink(receiveCompletion: { _ in }, receiveValue: { summary = $0; done.fulfill() })
     try session.start()
     wait(for: [done], timeout: 30)
     c.cancel()
-    let stats = (summary?["segments"] as? [NSDictionary])?.first?["stats"] as? NSDictionary
-    XCTAssertEqual(try XCTUnwrap(stats?["bpm"] as? Double), 60, accuracy: 2)
+    XCTAssertEqual(try XCTUnwrap(summary?.segments.first?.stats.bpm), 60, accuracy: 2)
   }
 
   func testPacedPlaybackRunsAtTheVideosOwnSpeed() throws {

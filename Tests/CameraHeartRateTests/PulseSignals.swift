@@ -40,9 +40,8 @@ func freshInterpolator() -> SampleInterpolator<TestPoint, CubicSplineInterpolato
 }
 
 /// The first segment's stats from a `summarize` result.
-func firstSegmentStats(_ summary: NSDictionary) -> NSDictionary? {
-  guard let segments = summary["segments"] as? [NSDictionary] else { return nil }
-  return segments.first?["stats"] as? NSDictionary
+func firstSegmentStats(_ summary: SessionSummary) -> SessionSummary.Stats? {
+  summary.segments.first?.stats
 }
 
 /// Sinks a synchronous publisher and returns everything it emitted.

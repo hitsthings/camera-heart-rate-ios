@@ -68,8 +68,6 @@ final class CoreTypesTests: XCTestCase {
     XCTAssertEqual(joined.end?.label, "c")
     XCTAssertEqual(joined.peaks.map(\.timeMs), [500, 1500])
     XCTAssertNil(MarkedSegment<TestPoint>.concat([]))
-    XCTAssertEqual(a.toDict()["label"] as? String, "a")
-    XCTAssertEqual(b.toDict()["ms"] as? Double, 1000)
   }
 
   func testNoPointsGiveNoMarkedSegments() {
@@ -143,10 +141,37 @@ final class CoreTypesTests: XCTestCase {
   func testDroppedFrameRangesDescribeThemselves() {
     let range = DroppedFrameRange(startMs: 1500, endMs: 2000, count: 15)
     XCTAssertEqual(range.durationMs, 500)
-    // the summary's JSON keeps reporting seconds
-    let dict = range.toDict()
-    XCTAssertEqual(dict["start"] as? Double, 1.5)
-    XCTAssertEqual(dict["end"] as? Double, 2)
-    XCTAssertEqual(dict["count"] as? Int, 15)
+  }
+
+  func testSummaryKeepsItsJSONKeysAndUnits() throws {
+    let stats = SessionSummary.Stats(intervalCount: 3, meanIntervalMs: 1000, medianIntervalMs: 990,
+                                     p10IntervalMs: 950, p90IntervalMs: 1050, quality: 1, rmssdMs: 20, bpm: 60)
+    let summary = SessionSummary(
+      segments: [
+        .init(startMark: nil, endMark: TimeMark(label: "b", timeMs: 1000), durationMs: 1000, stats: stats),
+        .init(startMark: TimeMark(label: "b", timeMs: 1000), endMark: nil, durationMs: 500, stats: stats),
+      ],
+      rawData: [.init(timeMs: 0, value: 0.5, isPeak: true, isInterpolated: false)],
+      droppedRanges: [DroppedFrameRange(startMs: 1500, endMs: 2000, count: 15)])
+
+    let expected: NSDictionary = [
+      "segments": [
+        ["start": NSNull(), "end": ["label": "b", "ms": 1000.0], "lengthMs": 1000.0,
+         "stats": ["count": 3, "mean": 1000.0, "dirtyMedian": 990.0, "dirtyP10": 950.0, "dirtyP90": 1050.0,
+                   "quality": 1.0, "rmssd": 20.0, "bpm": 60.0]],
+        ["start": ["label": "b", "ms": 1000.0], "end": NSNull(), "lengthMs": 500.0,
+         "stats": ["count": 3, "mean": 1000.0, "dirtyMedian": 990.0, "dirtyP10": 950.0, "dirtyP90": 1050.0,
+                   "quality": 1.0, "rmssd": 20.0, "bpm": 60.0]],
+      ],
+      "rawData": [["ms": 0.0, "signal": 0.5, "peak": true, "interpolated": false]],
+      // dropped ranges are reported in seconds
+      "droppedRanges": [["start": 1.5, "end": 2.0, "count": 15]],
+    ]
+    XCTAssertEqual(summary.jsonObject(), expected)
+
+    // JSONEncoder writes the same document, and it reads back
+    let encoded = try JSONEncoder().encode(summary)
+    XCTAssertEqual(try JSONSerialization.jsonObject(with: encoded) as? NSDictionary, expected)
+    XCTAssertEqual(try JSONDecoder().decode(SessionSummary.self, from: encoded), summary)
   }
 }

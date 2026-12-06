@@ -83,24 +83,22 @@ final class DetectionHelperTests: XCTestCase {
   func testTheSummaryCanIncludeEveryProcessedPoint() throws {
     let points = pulseTrain(peaksMs: regularPeaks(intervalMs: 1000, durationMs: 20_000), fps: fps, durationMs: 20_000)
     let summary = summarize(points, dropped: [], marks: [], FPS: fps, interpolator: freshInterpolator(), adding: 1, includeRawData: true)
-    let raw = try XCTUnwrap(summary["rawData"] as? [NSDictionary])
+    let raw = summary.rawData
     XCTAssertEqual(raw.count, 2 * points.count - 1)
-    XCTAssertEqual(raw.filter { $0["interpolated"] as? Bool == true }.count, points.count - 1)
-    XCTAssertEqual(raw.filter { $0["peak"] as? Bool == true }.count, 19)
-    XCTAssertNotNil(raw.first?["ms"] as? Double)
-    XCTAssertNotNil(raw.first?["signal"] as? Double)
+    XCTAssertEqual(raw.filter(\.isInterpolated).count, points.count - 1)
+    XCTAssertEqual(raw.filter(\.isPeak).count, 19)
 
     let lean = summarize(points, dropped: [], marks: [], FPS: fps, interpolator: freshInterpolator(), adding: 1, includeRawData: false)
-    XCTAssertEqual((lean["rawData"] as? [NSDictionary])?.count, 0)
+    XCTAssertEqual(lean.rawData.count, 0)
   }
 
   func testASingleBeatGivesNoHeartRate() throws {
     let points = pulseTrain(peaksMs: [1500], fps: fps, durationMs: 3000)
     let summary = summarize(points, dropped: [], marks: [], FPS: fps, interpolator: freshInterpolator(), adding: 1, includeRawData: false)
     let stats = try XCTUnwrap(firstSegmentStats(summary))
-    XCTAssertEqual(stats["count"] as? Double, 0)
-    XCTAssertEqual(stats["bpm"] as? Double, 0)
-    XCTAssertEqual(stats["rmssd"] as? Double, 0)
+    XCTAssertEqual(stats.intervalCount, 0)
+    XCTAssertEqual(stats.bpm, 0)
+    XCTAssertEqual(stats.rmssdMs, 0)
   }
 
   // MARK: quality

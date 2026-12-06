@@ -101,11 +101,8 @@ final class PublicAPITests: XCTestCase {
       points, dropped: droppedRanges, marks: [TimeMark(label: "mid", timeMs: 10_000)],
       FPS: fps, interpolator: interpolator, adding: 7, includeRawData: false
     )
-    let segments = try XCTUnwrap(summary["segments"] as? [NSDictionary])
-    XCTAssertEqual(segments.count, 2, "one segment either side of the time mark")
-    let stats = try XCTUnwrap(segments[0]["stats"] as? NSDictionary)
-    let bpm = try XCTUnwrap(stats["bpm"] as? Double)
-    XCTAssertEqual(bpm, 60, accuracy: 3, "synthetic signal is 1 beat per second")
+    XCTAssertEqual(summary.segments.count, 2, "one segment either side of the time mark")
+    XCTAssertEqual(summary.segments[0].stats.bpm, 60, accuracy: 3, "synthetic signal is 1 beat per second")
   }
 
   func testBandpassSmoothingFindsPulseUnderDriftAndNoise() throws {

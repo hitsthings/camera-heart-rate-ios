@@ -32,7 +32,7 @@ final class SessionRecording {
   private var _beats = [Beat]()
   private var _signal = [SignalPoint]()
   private var _quality = [QualityReading]()
-  private var _summary: NSDictionary?
+  private var _summary: SessionSummary?
   private var _beatsCompletion: Subscribers.Completion<Error>?
   private var _summaryCompletion: Subscribers.Completion<Error>?
   private var cancellables = Set<AnyCancellable>()
@@ -41,7 +41,7 @@ final class SessionRecording {
   var beats: [Beat] { lock.lock(); defer { lock.unlock() }; return _beats }
   var signal: [SignalPoint] { lock.lock(); defer { lock.unlock() }; return _signal }
   var quality: [QualityReading] { lock.lock(); defer { lock.unlock() }; return _quality }
-  var summary: NSDictionary? { lock.lock(); defer { lock.unlock() }; return _summary }
+  var summary: SessionSummary? { lock.lock(); defer { lock.unlock() }; return _summary }
   var beatsCompletion: Subscribers.Completion<Error>? { lock.lock(); defer { lock.unlock() }; return _beatsCompletion }
   var summaryCompletion: Subscribers.Completion<Error>? { lock.lock(); defer { lock.unlock() }; return _summaryCompletion }
 
@@ -84,10 +84,9 @@ final class HeartRateSessionTests: XCTestCase {
     HeartRateSession(source: source, options: options, reduce: { $0 })
   }
 
-  private func bpm(_ summary: NSDictionary?, segment: Int = 0) -> Double? {
-    let segments = summary?["segments"] as? [NSDictionary]
-    guard let segments, segment < segments.count else { return nil }
-    return (segments[segment]["stats"] as? NSDictionary)?["bpm"] as? Double
+  private func bpm(_ summary: SessionSummary?, segment: Int = 0) -> Double? {
+    guard let segments = summary?.segments, segment < segments.count else { return nil }
+    return segments[segment].stats.bpm
   }
 
   // MARK: end to end
@@ -160,10 +159,10 @@ final class HeartRateSessionTests: XCTestCase {
     wait(for: [recording.done], timeout: 10)
 
     XCTAssertEqual(source.cancellations, 1, "stop() stops the source")
-    let segments = try XCTUnwrap(recording.summary?["segments"] as? [NSDictionary])
+    let segments = try XCTUnwrap(recording.summary?.segments)
     XCTAssertEqual(segments.count, 2)
-    XCTAssertEqual((segments[0]["end"] as? NSDictionary)?["label"] as? String, "half")
-    XCTAssertEqual(try XCTUnwrap(segments[0]["lengthMs"] as? Double), 15_000 - 1000 / fps, accuracy: 1e-6,
+    XCTAssertEqual(segments[0].endMark?.label, "half")
+    XCTAssertEqual(segments[0].durationMs, 15_000 - 1000 / fps, accuracy: 1e-6,
                    "the mark sits at the last frame received before it")
     XCTAssertEqual(try XCTUnwrap(bpm(recording.summary, segment: 0)), 60, accuracy: 2)
     XCTAssertEqual(try XCTUnwrap(bpm(recording.summary, segment: 1)), 60, accuracy: 2)
@@ -179,8 +178,8 @@ final class HeartRateSessionTests: XCTestCase {
     pulseStats(seconds: 6).forEach(camera.send)
     session.stop()
     wait(for: [recording.done], timeout: 10)
-    let segments = try XCTUnwrap(recording.summary?["segments"] as? [NSDictionary])
-    XCTAssertEqual((segments.first?["end"] as? NSDictionary)?["ms"] as? Double, 4000)
+    let segments = try XCTUnwrap(recording.summary?.segments)
+    XCTAssertEqual(segments.first?.endMark?.timeMs, 4000)
   }
 
   func testASessionRunsOnce() throws {
@@ -234,7 +233,7 @@ final class HeartRateSessionTests: XCTestCase {
     let recording = SessionRecording(session)
     try session.start()
     wait(for: [recording.done], timeout: 10)
-    let ranges = try XCTUnwrap(recording.summary?["droppedRanges"] as? [NSDictionary])
+    let ranges = try XCTUnwrap(recording.summary?.droppedRanges)
     XCTAssertEqual(ranges.count, 2, "\(ranges)")
     XCTAssertEqual(try XCTUnwrap(bpm(recording.summary)), 60, accuracy: 3)
   }
