@@ -15,13 +15,13 @@ public struct PeakDetectionStrategy {
 }
 public enum PeakDetectionSmoothing {
   case none
-  /// Butterworth band-pass of order `2 * order` on each edge, after removing the leading DC offset.
-  /// `minimumHz` and `maximumHz` are the −3 dB cutoffs. An edge with nothing to filter is skipped:
-  /// `minimumHz <= 0` leaves only the low-pass, `maximumHz >= samplingHz / 2` only the high-pass.
-  case bandpass(samplingHz: Double, minimumHz: Double, maximumHz: Double, order: Int)
+  /// `ButterworthBandPass` with `sections` biquads (order `2 * sections`) on each edge, after removing
+  /// the leading DC offset. `lowHz` and `highHz` are the −3 dB cutoffs. An edge with nothing to filter
+  /// is skipped: `lowHz <= 0` leaves only the low-pass, `highHz >= samplingHz / 2` only the high-pass.
+  case bandpass(samplingHz: Double, lowHz: Double, highHz: Double, sections: Int)
   /// Centred moving average over `window` points (clipped at the ends of the stream).
   case movingAverage(window: Int)
-  /// Stationary-wavelet band limiting to the level-3 details (see `waveletRebuild`).
+  /// Stationary-wavelet (Symlet-4) band limiting to the level-3 details.
   case wavelet
 }
 public enum PeakDetecting {
@@ -73,13 +73,16 @@ func toPeaks<Sample:PeakAwareSample>(segment: SegmentPoints<Sample>) -> SegmentP
   return SegmentPeaks(startMs: segment.startMs, endMs: segment.endMs, peaks)
 }
 
-public func getBestStrategy(samplingHz: Double) -> PeakDetectionStrategy {
-  PeakDetectionStrategy(
-    smoothing: .none,
-    //smoothing: .bandpass(samplingHz: samplingHz, minimumHz: 0.1, maximumHz: 10, order: 1),
-    //detecting: .significantChange(thresholdStdDev: 2, anomalyInfluence: 1)
-    detecting: .difference(threshold: 0)
-  )
+extension PeakDetectionStrategy {
+  /// The strategy the session uses for a signal sampled at `samplingHz`.
+  public static func best(samplingHz: Double) -> PeakDetectionStrategy {
+    PeakDetectionStrategy(
+      smoothing: .none,
+      //smoothing: .bandpass(samplingHz: samplingHz, lowHz: 0.1, highHz: 10, sections: 1),
+      //detecting: .significantChange(thresholdStdDev: 2, anomalyInfluence: 1)
+      detecting: .difference(threshold: 0)
+    )
+  }
 }
 
 extension DerivedSample : PeakAware where Source : PeakAware {
@@ -240,8 +243,8 @@ fileprivate func pipeline<P: Publisher>(_ subject: P, minimumPeriod: Int, maximu
     smoothed = wrapped.eraseToAnyPublisher()
   case .movingAverage(let window):
     smoothed = movingAverageScan(wrapped, window)
-  case .bandpass(let samplingHz, let minimumHz, let maximumHz, let order):
-    smoothed = ButterworthBandPass(bottomHz: minimumHz, topHz: maximumHz, numSections: order, sampleHz: samplingHz).apply(
+  case .bandpass(let samplingHz, let lowHz, let highHz, let sections):
+    smoothed = ButterworthBandPass(lowHz: lowHz, highHz: highHz, sections: sections, sampleHz: samplingHz).apply(
       LeadingDCRemoval().apply(wrapped)
     )
   case .wavelet:

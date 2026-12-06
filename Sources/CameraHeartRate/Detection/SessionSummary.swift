@@ -157,12 +157,12 @@ public struct SessionSummary: Codable, Equatable {
 /// real-time `interpolating` pipeline): every point is sent to it, and points it already has are ignored.
 public func summarize<Sample: SignalSample & PeakAware & InterpolationAware, I: Interpolator>(
   _ points: [Sample], dropped: [DroppedFrameRange], marks: [TimeMark],
-  FPS: Double,
+  framesPerSecond: Double,
   interpolator: SampleInterpolator<Sample, I>, adding: Int, includeRawData: Bool,
-  getStrategy: (Double) -> PeakDetectionStrategy = getBestStrategy(samplingHz:)
+  strategy: (_ samplingHz: Double) -> PeakDetectionStrategy = PeakDetectionStrategy.best(samplingHz:)
 ) -> SessionSummary {
   NSLog("postProcessing started, length: \(points.count)")
-  let effectiveFPS = FPS * Double(1 + adding)
+  let effectiveFPS = framesPerSecond * Double(1 + adding)
   // effective frame per sec * minimum seconds per beat = minimm effective framews per beat
   let minIntervalFrames = Int(effectiveFPS * (minimumHeartBeatDurationMs / 1000.0))
   let maxIntervalFrames = Int(effectiveFPS * (maximumHeartBeatDurationMs / 1000.0))
@@ -173,7 +173,7 @@ public func summarize<Sample: SignalSample & PeakAware & InterpolationAware, I: 
   let rawData : [SessionSummary.RawSample]
   
   
-  let detectionStrategy = getStrategy(effectiveFPS)
+  let detectionStrategy = strategy(effectiveFPS)
 
   if includeRawData {
     NSLog("Including raw data")
