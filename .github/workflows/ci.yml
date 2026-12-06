@@ -37,4 +37,25 @@ jobs:
         with:
           persist-credentials: false
       - name: Build for iOS
-        run: xcodebuild build -scheme CameraHeartRate -destination 'generic/platform=iOS' -quiet
+        # the package scheme covers every target, including the iOS-only camera source
+        run: xcodebuild build -scheme CameraHeartRate-Package -destination 'generic/platform=iOS' -quiet
+
+  test-ios:
+    name: Test (iOS Simulator)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pick a simulator
+        # simulator names change with each Xcode, so take the first available iPhone
+        run: |
+          udid=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime, ds in devices.items() if "iOS" in runtime for d in ds if d["name"].startswith("iPhone")))
+          ')
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+      - name: Test
+        run: xcodebuild test -scheme CameraHeartRate-Package -destination "id=$SIMULATOR_UDID" -quiet

@@ -8,6 +8,18 @@ contain breaking API changes.
 ## [Unreleased]
 
 ### Added
+- Frame capture, extracted from the In8 app and made abstract:
+  - `HeartRateSession` runs the whole pipeline from frames to beats: real-time `signal`, `beats`
+    with instantaneous BPM, `quality` readings, and a `summary` when the session ends, with
+    `start()`, `stop()` and `mark(_:)`. It reads any `FrameSource`.
+  - `FrameSource` / `FrameEvent`: anything that publishes timed frames and dropped frames.
+  - `PixelFrame` (packed BGRA, RGBA or ARGB memory) and `PixelImage`; `ColorStatReducer` reduces a
+    frame to a `ColorStat` over a `SamplingRegion` on a capped sampling grid. Sources whose frames are
+    not pixels can supply their own reduction.
+  - New `CameraHeartRateCapture` library (AVFoundation): `HeartRateSession.camera()` finds the back
+    camera, lights the torch and starts reading (iOS); `CameraFrameSource` for configuration;
+    `VideoFileFrameSource` / `HeartRateSession.video(url:)` for recordings, optionally paced to real
+    time; `CVPixelBuffer` conforms to `PixelFrame`.
 - `ButterworthLowPass`, `ButterworthHighPass` and `ButterworthBandPass` filters,
   a new implementation as cascaded bilinear-transform biquads. The low- and high-pass
   are exactly −3 dB at their cutoffs (a narrow band-pass is slightly lower at its edges).
@@ -22,6 +34,8 @@ contain breaking API changes.
 - `PublicAPITests` covering the end-to-end pipeline through the public API only.
 
 ### Fixed
+- Frame reduction read only the first pixel of every row after the first: the app's inner loop
+  stepped by `rowBytes + pixelSize * wStride` instead of `pixelSize * wStride`.
 - `realTimeQuality` reported the *least* common finger-placement suggestion of each second
   (`max(by:)` was given `>=`); it now reports the most common, with ties going to no suggestion.
 - `realTimeQuality` no longer throttles onto the main queue, which collapsed recorded input to a

@@ -24,8 +24,10 @@ It was extracted from the In8 iOS app, where it runs on-device.
 | Session summary | `summarize` — per-segment mean RR, BPM, RMSSD, quality and percentiles, split by `TimeMark`s |
 | Streaming helpers | `SlidingStats`, `SlidingMax`, `windowing`, `collect(until:)`, `collectBlocking` |
 
-Everything is built on Foundation and Combine; there is no dependency on
-AVFoundation or UIKit, so you supply frames from whatever capture pipeline you have.
+| Capture | `HeartRateSession` (frames → signal, beats, quality, summary), `FrameSource`, `PixelFrame`, `ColorStatReducer` |
+
+The `CameraHeartRate` library is built on Foundation and Combine only. The optional
+`CameraHeartRateCapture` library adds AVFoundation sources: the camera (iOS) and video files.
 
 ## Requirements
 
@@ -45,7 +47,55 @@ targets: [
 ]
 ```
 
-## Usage
+## Quick start: the camera
+
+Add the `CameraHeartRateCapture` product (it re-exports `CameraHeartRate`) and add
+`NSCameraUsageDescription` to your app's Info.plist.
+
+```swift
+import Combine
+import CameraHeartRateCapture
+
+let session = HeartRateSession.camera()   // back camera, torch on, 30 fps
+var subscriptions = Set<AnyCancellable>()
+
+session.beats.receive(on: DispatchQueue.main)
+  .sink(receiveCompletion: { _ in }, receiveValue: { beat in print(beat.bpm ?? 0) })
+  .store(in: &subscriptions)
+session.quality.receive(on: DispatchQueue.main)
+  .sink(receiveCompletion: { _ in }, receiveValue: { print($0.suggestion, $0.quality) })
+  .store(in: &subscriptions)
+session.summary
+  .sink(receiveCompletion: { _ in }, receiveValue: { summary in print(summary) })
+  .store(in: &subscriptions)
+
+try session.start()        // asks for camera permission, warms up, then reads
+// …
+session.mark("exercise")   // split the summary here
+// …
+session.stop()             // ends the session; `summary` arrives
+```
+
+`CameraFrameSource.Configuration` chooses the lens preference, frame rate, torch level, and whether
+exposure, white balance and focus lock after the warm-up. `HeartRateSession.video(url:paced:)` reads a
+recording instead, which also works in the simulator.
+
+## Bring your own frames
+
+Anything that publishes timed frames can drive a session: conform it to `FrameSource`.
+
+```swift
+struct MySource: FrameSource {
+  let framesPerSecond = 30.0
+  func frames() -> AnyPublisher<FrameEvent<MyImage>, Error> { … } // .frame(image, seconds:) / .dropped(seconds:)
+}
+```
+
+If your frames are packed 4-byte pixels, conform them to `PixelFrame` and the session reduces them
+with a `ColorStatReducer` (choose a `SamplingRegion` and sampling grid). Otherwise pass your own
+reduction: `HeartRateSession(source: MySource(), reduce: { image in myColorStat(image) })`.
+
+## Lower level
 
 ```swift
 import Combine
